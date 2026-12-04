@@ -44,10 +44,14 @@ exploit (LD_PRELOAD libexp.so, shell 域)
             └─ modules   /data/adb/modules         （App 安装、启用、禁用）
 ```
 
+> 这条路径里的 `hagisk` 只是历史命名：payload 二进制来自早期 Hagisk 的 exp，relay 节点
+> `/dev/.hagisk_dev/hu` 是编译进 payload 的固定路径。**不需要、也不会用到 Hagisk App**，
+> 工具完整走 `build/payload.so` 自带的漏洞。
+
 | 环节 | 说明 |
 | --- | --- |
 | 漏洞 | 设备自带 `libexp.so`（CVE-2026-43499 内核洞）。必须在 `sys.boot_completed=1` 之后以 `LD_PRELOAD` 方式加载到 `sh` 里执行，约 15–18 秒拿到 root relay |
-| relay | 漏洞留下的 `/dev/.hagisk_dev/hu`，可 `-c '命令'` 以 root 执行，域为 `u:r:toolbox:s0` |
+| relay | 漏洞留下的 `/dev/.hagisk_dev/hu`（路径写死在 payload 里），可 `-c '命令'` 以 root 执行，域为 `u:r:toolbox:s0` |
 | magiskd | 配套 Magisk fork（[magisk-hw-43499](https://github.com/hsushjk/magisk-hw-43499)）。没有 magiskinit：守护自己在 `/data/local/mg7` 建 `.magisk/{bin,alt,device}`、安装 `su`、写版本信息，并补跑模块脚本 |
 | su | 内核拒绝执行 0700 目录里的二进制，因此守护把 `su` 发布到 `.magisk/alt/su`（0755），再在 `/vendor/bin` 上盖 tmpfs 放 `su`/`magisk` 软链——App 的 `$PATH` 只认这一条路 |
 | App | fork 版 App 跳过上游的「运行环境检查」，并修正了 libsu 一次性缓存导致的 root 误判 |
@@ -111,7 +115,8 @@ App 与工具链都不自动安装 App，也不会在 root 后自动更新它。
 - **App 的「重新安装」**：指向官方安装流程（需要 boot 镜像补丁），本机不会成功，忽略即可。
 - **SELinux**：`enforce=1`；可用域是漏洞留下的 `u:r:toolbox:s0`，`su` 子进程也在该域，
   访问 `untrusted_app` 的路径需要单独放行或改用 App 自己执行。
-- **Hagisk App**：会抢占同一套内核状态并杀掉 magiskd；先 `am force-stop com.luelue.hagisk` 再重跑。
+- **Hagisk App（仅当你自己装了它）**：它会抢占同一套内核状态并杀掉 magiskd；装了就先
+  `am force-stop com.luelue.hagisk` 再重跑。本工具不需要它。
 - 漏洞每次失败后**必须重启**再试（内核状态会残留）。
 
 ## 稳定性

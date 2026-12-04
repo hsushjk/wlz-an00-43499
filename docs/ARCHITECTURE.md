@@ -33,7 +33,8 @@
 `libexp.so` 是设备自带的 userspace 内核洞（CVE-2026-43499），通过 `LD_PRELOAD` 加载到
 `sh` 进程执行。它做三件事：
 
-1. 篡改内核对象拿到一次性的 root 执行能力，成功后留下 relay `/dev/.hagisk_dev/hu`；
+1. 篡改内核对象拿到一次性的 root 执行能力，成功后留下 relay `/dev/.hagisk_dev/hu`
+   （该路径编译在 payload 里，`hagisk` 只是历史命名，与 Hagisk App 无关）；
 2. 把持有被改写页的进程（`cve-exp64-*`）的 `oom_score_adj` 设为 `-1000` 保护起来；
 3. 进程退出后**自删** `/data/local/tmp/stub/libexp.so`（正常行为，不是脚本错误）。
 

@@ -84,7 +84,10 @@ APK = os.environ.get("WLZ_APK") or (
 IMAGE = "/data/local/mg7"                       # MAGISKTMP: where magiskd lives
 STUB = "/data/local/tmp/stub"                   # shell-writable, exec-capable
 EXP = STUB + "/libexp.so"                       # the exploit payload on device
-RELAY = "/dev/.hagisk_dev/hu"                   # what the exploit leaves behind
+# The payload leaves its root relay at this fixed path (compiled into the
+# payload binary, which descends from the original Hagisk exploit; the Hagisk
+# app itself is NOT needed and is never used by this tool).
+RELAY = "/dev/.hagisk_dev/hu"
 DTAG = "/dev/dtag"                              # world-readable MAGISKTMP hint
 VINIMG = "/data/local/vinimg"                   # /vendor/bin shadow source copy
 SU = IMAGE + "/.magisk/alt/su"                  # the su the app gets to use
@@ -92,7 +95,6 @@ ZN = "/data/adb/modules/zygisksu"               # Zygisk Next module root
 MODULES = "/data/adb/modules"                   # Magisk module dir
 LSPD = "/data/adb/lspd"                         # Vector daemon data/log dir
 APP_PKG = "com.hw.m43499"
-HAGISK = "com.luelue.hagisk"                    # exploit app, payload fallback
 
 
 def _scratch(name):
@@ -142,8 +144,8 @@ def _md5(path):
 def ensure_payload():
     """Stage the exploit payload on the device.
 
-    build/payload.so wins; otherwise fall back to the copy already on the
-    device or to the one inside the Hagisk app (same exploit, older build).
+    The shipped build/payload.so is authoritative; when it is missing the
+    already staged copy on the device is accepted, otherwise fail loudly.
     """
     if os.path.exists(PAYLOAD):
         want = _md5(PAYLOAD)
@@ -158,14 +160,9 @@ def ensure_payload():
         return False
     if sh("test -f %s && echo yes" % EXP) == "yes":
         return True
-    base = sh("pm path %s | head -1" % HAGISK).split(":", 1)[-1].strip()
-    if not base.endswith("base.apk"):
-        print("[-] build/payload.so is missing and %s is not installed" % HAGISK)
-        return False
-    src = base[: -len("base.apk")] + "lib/arm64/libexp.so"
-    print("[*] staging payload:", sh("cp -f %s %s && chmod 0755 %s && echo ok"
-                                     % (src, EXP, EXP)).strip() or "failed")
-    return sh("test -f %s && echo yes" % EXP) == "yes"
+    print("[-] build/payload.so is missing; restore it from the repository "
+          "(see README: 编译 payload)")
+    return False
 
 
 def start_exploit():
