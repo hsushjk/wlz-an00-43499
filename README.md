@@ -1,9 +1,6 @@
 # Huawei Nova 6 5G (WLZ-AN00) 临时 root
 
-在 **HarmonyOS 4.2.0.121 / kernel 5.10.43 / Android 12** 上，用 userspace 内核漏洞拿到临时 root，
-并跑起自编译的 Magisk 守护、`su` 与 Magisk App。不刷分区、不解 BL、不改 boot。
-
-**重启即失效**：重新连上电脑跑一次 `python tools\wlz.py root` 即可恢复。
+**HarmonyOS 4.2.0.121 / kernel 5.10.43**
 
 ![Magisk App 主页](docs/images/home.png)
 
@@ -11,8 +8,7 @@
 
 ## 快速开始
 
-前提：手机已开 USB 调试并授权本机；已安装配套的 Magisk App（`com.hw.m43499`，
-版本 `31.1` / versionCode `31100`，见 [out/app-release.apk](out/app-release.apk)）。
+准备：手机已开 USB 调试；安装配套的 Magisk App
 
 ```powershell
 python tools\wlz.py root      # 第 1 层：root（约 30 秒）
@@ -20,7 +16,7 @@ python tools\wlz.py status    # 逐层检查状态
 python tools\wlz.py su -c id  # 以 root 执行命令
 ```
 
-能跑通上面三条，root 就绪。Zygisk / Xposed 是可选的两层，按需再叠：
+能跑通上面三条，root 就绪。Zygisk / Xposed 是可选的两层，按需：
 
 ```powershell
 python tools\wlz.py zygisk    # 第 2 层：Zygisk Next（会重启一次 zygote）
@@ -44,7 +40,7 @@ python tools\wlz.py xposed    # 第 3 层：Vector Xposed 框架（会再重启�
 exploit (LD_PRELOAD libexp.so, shell 域)
   └─ root relay  /dev/.hagisk_dev/hu            (uid 0, u:r:toolbox:s0)
        └─ magiskd  /data/local/mg7/magisk        (无 magiskinit 的 Magisk v31.1 fork)
-            ├─ su        /data/local/mg7/.magisk/alt/su → /vendor/bin/su（tmpfs 影子）
+            ├─ su        /data/local/mg7/.magisk/alt/su → /vendor/bin/su（tmpfs）
             └─ modules   /data/adb/modules         （App 安装、启用、禁用）
 ```
 
