@@ -8,7 +8,7 @@
 
 ## 快速开始
 
-准备：手机已开 USB 调试；安装配套的 Magisk App
+准备：手机已开 USB 调试；安装配套的 Magisk App（[Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 里的 `magisk-hw-43499-31.1.apk`，或自己构建）
 
 ```powershell
 python tools\wlz.py root      # 第 1 层：root（约 30 秒）
