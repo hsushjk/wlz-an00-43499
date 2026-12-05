@@ -23,7 +23,7 @@ python tools\wlz.py zygisk    # 第 2 层：Zygisk Next（会重启一次 zygote
 python tools\wlz.py xposed    # 第 3 层：Vector Xposed 框架（会再重启一次 zygote）
 ```
 
-## 三层能力
+## 能力
 
 | 层 | 命令 | 装了什么 | 依赖 | 重启影响 |
 | --- | --- | --- | --- | --- |
@@ -82,11 +82,10 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 ```
 [?] 获取 root 前的模块处理方式：
     1) 标准流程 —— 模块保持原样
-    2) 模块预先禁用 —— 给所有已安装模块加上 .disable，重启后一律不加载
+    2) 模块预先禁用 —— 给所有已安装模块加上 .disable
 ```
 
-选 2 时给 `/data/adb/modules/*` 每个模块打 `.disable`（已打过跳过），适合「装完模块就开不了机」；
-开机后逐个删掉对应模块的 `.disable` 恢复。非交互场景默认走 1，也可显式 `root --mode disable`。
+选 2 时给 `/data/adb/modules/*` 每个模块打 `.disable`（已打过跳过），适合「root获取后死机」；
 
 ## Magisk App（配套 fork）
 
@@ -103,20 +102,16 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 
 App 与工具链都不自动安装 App，也不会在 root 后自动更新它。
 
-## 已知限制
+## 已知问题/限制
 
-- **不能持久**：重启、断电、`kill magiskd` 都会失去 root，重跑 `root` 即可。
-- **官方 Zygisk 开关无效**：没有 magiskinit，App 里那个开关走官方路径，保持关闭；Zygisk 走第 2 层。
-- **Ramdisk 显示「是」**：界面文案，本机并没有 boot ramdisk。
-- **App 的「重新安装」**：指向官方安装流程（需要 boot 镜像补丁），本机不会成功，忽略即可。
+- **Ramdisk 显示「是」**：界面文案，本机并没有 boot ramdisk。。
 - **SELinux**：`enforce=1`；可用域是漏洞留下的 `u:r:toolbox:s0`，`su` 子进程也在该域，
   访问 `untrusted_app` 的路径需要单独放行或改用 App 自己执行。
-- 漏洞每次失败后**必须重启**再试（内核状态会残留）。
 
 ## 稳定性
 
 漏洞是在改内核内存，执行后会「retain reclaimed kernel pages」；这些页之后一旦被回收或重用，
-内核可能出错。实测：带 root 的普通重启是干净的；`magiskpolicy --live` 必崩（不要手工跑）。
+内核可能出错。实测：带 root 的普通重启是干净的；`magiskpolicy --live` 必崩
 载荷已加 `HW_TSEC_INPLACE=1`（cred 安全块写回内核自己的 slab 对象），脚本默认开启。
 
 规范：每次开机只跑一次漏洞；不要反复重跑「加固」；不要杀漏洞进程；出问题重启重来。
@@ -147,7 +142,7 @@ copy build\WLZ-AN00\bin\cve.so ..\wlz-an00-43499\build\payload.so
 
 **magisk 二进制 + App**：见 [magisk-hw-43499](https://github.com/hsushjk/magisk-hw-43499)
 的 `FORK.md`。注意必须用 release 构建（`python build.py -r native magisk` 与
-`gradlew :apk:assembleRelease`），本机 debug 版一启动就 SIGTRAP。
+`gradlew :apk:assembleRelease`）
 
 ## 许可与致谢
 
