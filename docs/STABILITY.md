@@ -25,7 +25,7 @@ kernel pages」（日志里的 `stability keeper`）。这些页之后一旦被�
 - **`.bss` scratch 懒初始化**：避免被系统覆写后再当 scratch 用。
 - **进程保护**：payload 把持有页的进程 `oom_score_adj` 设为 `-1000`；不要杀它。
 
-## 实测矩阵
+## 实测
 
 | 操作 | 结果 |
 | --- | --- |
@@ -35,23 +35,3 @@ kernel pages」（日志里的 `stability keeper`）。这些页之后一旦被�
 | `magiskpolicy --live` | **必崩**，随后自动重启 |
 | 载入策略后的关机 | 曾出现 `put_cred_rcu → kfree` BUG（已被 `HW_TSEC_INPLACE` 覆盖） |
 | 持续浸泡（`tools/soak.py`，12 分钟） | 全程 su 正常、uptime 连续 |
-
-## 硬性规范
-
-1. **每次开机只跑一次漏洞**。`wlz.py root` 在 relay 已存在时会跳过漏洞。
-2. **不要为了「更稳」反复重跑加固**：每跑一次就多改一次内核内存。
-3. **不要杀 `cve-exp64-*` 进程**：杀掉只会把那些页还给分配器。
-4. **不要用「软重启」清内核残留**：`stop; start` 只重启用户态，被扣住的页一个都不会恢复；
-   框架重建是内存分配高峰，反而更容易踩到。只有真正重启（内核重启）才能清空。
-5. **崩溃不损坏数据**：重启后重跑 `root` 即可。root 本来就不持久。
-6. 需要观察时直接读内核日志：`/dev/.hwroot_dev/hu -c 'dmesg | tail'`。
-
-## 什么时候该担心
-
-- 单次 `kernel_panic` 记录（`sys.boot.reason` 含 `kernel_panic`）：说明这次漏洞踩到了坏页，
-  重启重来即可，工具会打印提示。
-- 连续多次、同一地址的 panic：先不要再用这份 payload，换回仓库自带版本并记录地址。
-- 系统无明显原因重启、且 pstore 有 `put_cred_rcu` / `kfree` 记录：多半是老 payload 或手工
-  跑过 `magiskpolicy --live`。
-
-`tools/soak.py` 可用于日常验证：每 60 秒采样一次 `su id` 与 uptime，跑满指定时长即可。
