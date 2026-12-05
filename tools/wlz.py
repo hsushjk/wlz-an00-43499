@@ -85,9 +85,8 @@ IMAGE = "/data/local/mg7"                       # MAGISKTMP: where magiskd lives
 STUB = "/data/local/tmp/stub"                   # shell-writable, exec-capable
 EXP = STUB + "/libexp.so"                       # the exploit payload on device
 # The payload leaves its root relay at this fixed path (compiled into the
-# payload binary, which descends from the original Hagisk exploit; the Hagisk
-# app itself is NOT needed and is never used by this tool).
-RELAY = "/dev/.hagisk_dev/hu"
+# payload binary; see docs/ARCHITECTURE.md).
+RELAY = "/dev/.hwroot_dev/hu"
 DTAG = "/dev/dtag"                              # world-readable MAGISKTMP hint
 VINIMG = "/data/local/vinimg"                   # /vendor/bin shadow source copy
 SU = IMAGE + "/.magisk/alt/su"                  # the su the app gets to use
@@ -166,7 +165,7 @@ def ensure_payload():
 
 
 def start_exploit():
-    """Fire the userspace exploit; it leaves a root relay at /dev/.hagisk_dev/hu."""
+    """Fire the userspace exploit; it leaves a root relay at RELAY."""
     if not ensure_payload():
         return False
     env = (

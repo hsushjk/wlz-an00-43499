@@ -44,7 +44,7 @@ kernel pages」（日志里的 `stability keeper`）。这些页之后一旦被�
 4. **不要用「软重启」清内核残留**：`stop; start` 只重启用户态，被扣住的页一个都不会恢复；
    框架重建是内存分配高峰，反而更容易踩到。只有真正重启（内核重启）才能清空。
 5. **崩溃不损坏数据**：重启后重跑 `root` 即可。root 本来就不持久。
-6. 需要观察时直接读内核日志：`/dev/.hagisk_dev/hu -c 'dmesg | tail'`。
+6. 需要观察时直接读内核日志：`/dev/.hwroot_dev/hu -c 'dmesg | tail'`。
 
 ## 什么时候该担心
 

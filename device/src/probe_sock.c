@@ -2,7 +2,7 @@
  *
  * Build:  python tools/build_arm.py probe_sock.c probe_sock.exe
  * Usage:  adb push probe_sock.exe /data/local/tmp/
- *         adb shell /data/local/tmp/probe_sock.exe /dev/.hagisk_dev/sock
+ *         adb shell /data/local/tmp/probe_sock.exe /dev/.hwroot_dev/sock
  *
  * enter_ns() setns()es into the target's mount namespace before connecting, so a
  * negative result from a normal shell says nothing about magiskd's namespace.

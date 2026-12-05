@@ -16,7 +16,7 @@
 │                                                                     │
 │  sh (u:r:shell:s0)                                                  │
 │   └─ libexp.so  ──CVE-2026-43499──▶  root relay                     │
-│        /dev/.hagisk_dev/hu (uid 0, u:r:toolbox:s0)                  │
+│        /dev/.hwroot_dev/hu (uid 0, u:r:toolbox:s0)                  │
 │             └─ magiskd  /data/local/mg7/magisk                      │
 │                  ├─ .magisk/alt/su        (su 客户端)               │
 │                  ├─ /vendor/bin/su        (PATH 影子)               │
@@ -33,8 +33,8 @@
 `libexp.so` 是设备自带的 userspace 内核洞（CVE-2026-43499），通过 `LD_PRELOAD` 加载到
 `sh` 进程执行。它做三件事：
 
-1. 篡改内核对象拿到一次性的 root 执行能力，成功后留下 relay `/dev/.hagisk_dev/hu`
-   （该路径编译在 payload 里，`hagisk` 只是历史命名，与 Hagisk App 无关）；
+1. 篡改内核对象拿到一次性的 root 执行能力，成功后留下 relay `/dev/.hwroot_dev/hu`
+   （该路径编译在 payload 里）；
 2. 把持有被改写页的进程（`cve-exp64-*`）的 `oom_score_adj` 设为 `-1000` 保护起来；
 3. 进程退出后**自删** `/data/local/tmp/stub/libexp.so`（正常行为，不是脚本错误）。
 
@@ -80,7 +80,7 @@ App 找 `su` 只走 `$PATH`，本机 `$PATH` 上唯一可写目录是 `/vendor/b
 AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，watchdog 循环杀进程。
 
 `su` 客户端被 App 拉起时没有 `MAGISKTMP`，fork 版 `su` 会依次读 `/dev/dtag`、
-`/dev/wakeup_gpio`、`/dev/.hagisk_dev/dir` 自举，再决定挂载命名空间：
+`/dev/wakeup_gpio`、`/dev/.hwroot_dev/dir` 自举，再决定挂载命名空间：
 如果客户端已经能看到 `MAGISKTMP`，直接用全局命名空间，避免 pty 打不开导致空 shell。
 
 ## 4. 模块

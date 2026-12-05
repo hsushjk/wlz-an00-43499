@@ -71,7 +71,7 @@ App 现在是固定包名 `com.hw.m43499` 的 release 版（个人签名，签�
 
 ```powershell
 # 设备上直接看 relay
-adb shell /dev/.hagisk_dev/hu -c id
+adb shell /dev/.hwroot_dev/hu -c id
 
 # zygote 注入检查
 adb shell for p in /proc/[0-9]*; do grep -qa libzygisk $p/maps && echo $p; done

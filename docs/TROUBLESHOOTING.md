@@ -17,7 +17,7 @@
 | `xposed` 报 `no zygote has the zygisk loader mapped` | 第 2 层没起来 | 先 `wlz.py zygisk`，成功后再 `xposed` |
 | 模块列表提示「zygisk 未启用，此模块暂停加载」 | 旧版 App 用内置 Zygisk 判据 | 用本仓库的 App（judge 已改为 `zn-daemon`） |
 | 模块列表出现 `{ZN Magisk Compat}` | ZN 生成的临时模块 | 正常，勿启用/删除，见 [ZYGISK.md](ZYGISK.md) |
-| 打开 Hagisk 后 root 掉了（仅限你自己装了 Hagisk App） | Hagisk 抢占同一套内核状态并杀 magiskd | `am force-stop com.luelue.hagisk` 后重跑 `root` |
+| root 在装了别的 root App 后掉线 | 第三方 root App 抢占同一套内核状态并杀 magiskd | 先 `am force-stop <那个包名>` 再重跑 `root` |
 | 设备自己重启 / 黑屏 | 漏洞踩到坏页（见 [STABILITY.md](STABILITY.md)） | 重启后重跑 `root`；连续多次同地址 panic 就换 payload |
 | `adb shell` 所有命令 `error: closed` 或 `sh: cannot execute` | `/system/lib64` 被空 tmpfs 盖过 | 只能重启；之后不要再覆盖 `/system` |
 | 软重启后 Xposed 没了 | `stop; start` 只保留 root 与 Zygisk | 重跑 `wlz.py xposed` |
