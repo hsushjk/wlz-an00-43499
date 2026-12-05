@@ -15,25 +15,33 @@ App 里的开关（`zygisk` 设置）因此在 EMUI 上不可用：保持关闭�
 
 - 模块目录：`/data/adb/modules/zygisksu`，含 `post-fs-data.sh`、`service.sh`、`lib64/libzygisk.so`、
   `bin/zygiskd64`（packed，静态字符串很少）。
-- `post-fs-data.sh` 启动 `zn-daemon`（服务名），daemon 在启动时与 init 的 arkinit hook 握手；
-  握手之后 init 在拉起新 zygote 时会向 daemon 要 `libzygisk.so`，并 `dlopen` 注入。
+- `post-fs-data.sh` 只负责启动 `zn-daemon`；负责在 zygote 诞生时注入 loader 的是 daemon 的
+  **zygote monitor**，由 `service.sh` 通过 `zygiskd service-stage` 启动（`ZYGISK_ENABLED=1`
+  时 service.sh 会跳过它，所以别手动导出这个变量）。
+- 没有 monitor 时，`zygiskd status` 会显示 `inject_state:4`，重启 zygote 也不会注入（daemon
+  看起来活着，但没人接住 zygote 的 spawn）。
+- **起 daemon 时不要给它传运行时环境**：`ZYGISK_ENABLED=1` / `KLOG_ENABLED=1` 会让
+  `post-fs-data.sh` 起出来的 `zn-daemon` 永远拉不起 monitor（`service-stage` 静默退出，
+  `inject_state` 停在 4）；`MAGISKTMP` 继承进来同样有副作用。正确写法就是下面配方的
+  `MODDIR=... sh post-fs-data.sh`，与开机路径一致（App 内嵌脚本 2026-12-05 已按此修正并实测）。
 - **只有新拉起的 zygote 会注入**：`ctl.restart zygote` / `stop; start` 都可以；`zygote_secondary`
-  单独重启不会（init 只会向 daemon 要一次 loader，旧 daemon 不会再被问）。
+  单独重启不会。
 - **`disable` 标记**：ZN 认为「Magisk 内置 Zygisk 开着」时会写 `/data/adb/modules/zygisksu/disable`，
-  此时再怎么重启 zygote 都不注入。这是最常见的假故障：`znctl status` 看着正常、`dump-zn` 显示
+  此时再怎么重启 zygote 都不注入。这是另一类假故障：`znctl status` 看着正常、`dump-zn` 显示
   `Injected Processes: 0`、zygote maps 里永远没有 `libzygisk`。
 
-### 正确配方（`wlz.py zygisk` 做的事）
+### 正确配方（`wlz.py zygisk` 与 App 的启动按钮做的事）
 
 ```sh
 rm -f /data/adb/modules/zygisksu/disable
 killall -9 zn-daemon
-MODDIR=/data/adb/modules/zygisksu sh /data/adb/modules/zygisksu/post-fs-data.sh
+MODDIR=/data/adb/modules/zygisksu sh /data/adb/modules/zygisksu/post-fs-data.sh   # daemon（不要带 ZYGISK_ENABLED/KLOG_ENABLED/MAGISKTMP）
+nohup setsid /data/adb/modules/zygisksu/bin/zygiskd service-stage &              # monitor（放后台）
 setprop ctl.restart zygote
 ```
 
-顺序不能乱：先清标记，再让**新的** daemon 完成 arkinit 握手，最后才重启 zygote。
-直接 `zygiskd daemon` 或让旧 daemon「补 hook」都不行。
+顺序不能乱：先清标记，再起 **daemon**，再起 **monitor**，最后才重启 zygote；顺序错或漏掉
+monitor 都会得到 `inject_state:4` 且不注入。
 
 ### 判定标准（三条同时满足）
 

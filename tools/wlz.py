@@ -143,7 +143,8 @@ def push(local, remote):
 
 def relay(command, timeout=180):
     """Run one command as root through the exploit's relay."""
-    return sh("%s -c '%s'" % (RELAY, command), timeout=timeout).strip()
+    quoted = command.replace("'", "'\\''")
+    return sh("%s -c '%s'" % (RELAY, quoted), timeout=timeout).strip()
 
 
 def relay_ready():
@@ -484,23 +485,41 @@ def zygisk_pids():
 
 
 def zn_up():
-    """Bring the Zygisk Next daemon up the way boot does.
+    """Bring Zygisk Next up the way boot does.
 
-    A plain zygote restart never injected: the module carried its own `disable`
-    marker (Zygisk Next writes it when it thinks Magisk's built-in Zygisk is on)
-    and a daemon that outlived its arkinit handshake is never asked for a loader
-    again.  Clear both, let post-fs-data.sh recreate the daemon exactly as boot
-    would, then restart zygote so init asks it for one.
+    ``post-fs-data.sh`` only starts the daemon.  The part that catches a
+    spawning zygote and injects the loader is the daemon's zygote monitor,
+    which ``service.sh`` starts through ``zygiskd service-stage``; without it
+    ``zygiskd status`` keeps reporting ``inject_state:4`` and a
+    ``ctl.restart zygote`` is never injected.  Run both stages and verify the
+    monitor before handing init a fresh zygote.
     """
+    if relay("%s/bin/zygiskd status 2>/dev/null | grep -q 'inject_state:1'" % ZN):
+        print("[*] zygote monitor already running")
+        return True
     out = relay(
         "rm -f %s/disable; killall -9 zn-daemon 2>/dev/null; sleep 1;"
-        " MODDIR=%s sh %s/post-fs-data.sh >/dev/null 2>&1; sleep 3;"
+        " MODDIR=%s sh %s/post-fs-data.sh >/dev/null 2>&1; sleep 2;"
         " pidof zn-daemon" % (ZN, ZN, ZN)
     )
     if not out:
         print("[-] zn-daemon did not stay up")
         return False
     print("[*] zn-daemon pid %s" % out.split()[-1])
+    state = relay(
+        "cd %s; (setsid nohup ./bin/zygiskd service-stage "
+        ">>/data/local/tmp/zn_st.log 2>&1 &); "
+        "i=0; while [ $i -lt 10 ]; do sleep 1; "
+        "%s/bin/zygiskd status 2>/dev/null | grep -q 'inject_state:1' "
+        "&& { echo MONITOR_OK; break; }; i=$((i+1)); done; "
+        "%s/bin/zygiskd status 2>/dev/null | grep -E 'inject_state|zygote_states'; "
+        "tail -3 /data/local/tmp/zn_st.log 2>/dev/null"
+        % (ZN, ZN, ZN)
+    )
+    if "MONITOR_OK" not in state:
+        print("[-] zygote monitor did not start: %s" % state.replace("\n", " "))
+        return False
+    print("[*] zygote monitor running")
     return True
 
 

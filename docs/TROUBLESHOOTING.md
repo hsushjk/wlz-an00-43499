@@ -10,7 +10,7 @@
 | `status` 里 magisk app 一直是 `[--]` | App 未安装或包名不符 | 安装 `out/app-release.apk`（`com.hw.m43499`）；确认 `pm list packages com.hw.m43499` |
 | App 显示「未安装 Magisk」但进程在跑 | libsu 缓存 / 版本读取失败 | 重开 App；仍不行则重装 App 后重跑 `root` |
 | 模块安装报 `Please install Magisk v20.4+!` | 缺 `/data/adb/magisk/util_functions.sh` | 重跑 `root`（`ensure_magisk_bin()` 会补）；或手动从 APK assets 复制 |
-| `zygisk` 后 zygote 里没有 `libzygisk` | `zygisksu/disable` 标记存在 / daemon 是旧的 | 按 [ZYGISK.md](ZYGISK.md) 的配方重来；不要只重启 `zygote_secondary` |
+| `zygisk` 后 zygote 里没有 `libzygisk` | `zygisksu/disable` 标记存在 / daemon 是旧的 / 没起 monitor（`inject_state:4`） | 按 [ZYGISK.md](ZYGISK.md) 的配方重来（含 `zygiskd service-stage`）；不要只重启 `zygote_secondary` |
 | `zygisk` 后框架很慢、黑屏、system_server 反复重启 | `/vendor/bin` 的 SELinux 标签回放失败 | 重跑 `root` 让 `relabel_vendor()` 重放；不要用空 tmpfs 手工盖 `/system` |
 | App 主页 Zygisk 显示「禁用」但模块能用 | App 判断 `pidof zn-daemon` 失败（域/路径） | `wlz.py status` 看 zn-daemon；重启 App；重跑 `zygisk` |
 | Vector 管理器一直「未激活」 | `vectord` 晚于 system_server 启动 | `wlz.py xposed`（顺序已保证）；或先起 `service.sh` 再 `ctl.restart zygote` |

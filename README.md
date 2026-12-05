@@ -59,7 +59,7 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 | 命令 | 说明 |
 | --- | --- |
 | `root [--mode standard\|disable]` | 等开机完成 → 缺 relay 就跑漏洞 → 选模块处理方式 → 部署并重启 magiskd → 发布 `/dev/dtag` 提示 → 授权 App 与 shell → 盖 `/vendor/bin` → 打印状态 |
-| `zygisk` | 删 `zygisksu/disable`、重起 `zn-daemon`、`ctl.restart zygote`，校验 zygote maps 里的 `libzygisk` |
+| `zygisk` | 删 `zygisksu/disable`、重起 `zn-daemon`、跑 `zygiskd service-stage` 起 monitor、`ctl.restart zygote`，校验 zygote maps 里的 `libzygisk` |
 | `xposed` | 第 2 层之上先起 `vectord`，再重启 zygote，用 `cli status --json` 校验系统桥 |
 | `status` | 依次检查 relay / magiskd / su / Magisk App / zn-daemon / 注入 / vectord / 系统桥 |
 | `su [-c] <命令>` | 通过 `su` 执行；`-c` 可省略 |
