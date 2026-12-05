@@ -402,8 +402,8 @@ def cmd_root(args):
             print("")
             print("[?] 获取 root 前的模块处理方式：")
             print("    1) 标准流程 —— 模块保持原样")
-            print("    2) 模块预先禁用 —— 给所有已安装模块加上 .disable，重启后一律不加载")
-            print("       （模块导致开不了机时最有用，之后再逐个删掉 .disable 恢复）")
+            print("    2) 模块预先禁用 —— 给所有已安装模块加上 .disable")
+            print("       （适用于获取root之后模块触发死机崩溃）")
             try:
                 choice = input("    选择 [1/2]（默认 1）: ").strip()
             except EOFError:
