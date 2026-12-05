@@ -3,11 +3,6 @@
 本机没有 magiskinit，官方 Zygisk 无法注入，所以 Zygisk 由 [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext)
 （ZN）在用户态完成；Xposed 由 [Vector](https://github.com/JingMatrix/Vector) 在 Zygisk 之上提供。
 两层都只在 **zygote 重启**时生效，`wlz.py zygisk` / `wlz.py xposed` 把顺序和校验都封装好了。
-
-## 为什么内置 Zygisk 必须关
-
-官方 Zygisk 依赖 magiskinit 在启动阶段做 prop 注入与命名空间准备，本机没有这条路径。
-App 里的开关（`zygisk` 设置）因此在 EMUI 上不可用：保持关闭即可，App 不依赖它。
 模块列表的「zygisk 未启用，此模块暂停加载」判据在 fork 里已改成看 `zn-daemon` 是否在跑，
 不会再误报。
 
@@ -72,7 +67,7 @@ monitor 都会得到 `inject_state:4` 且不注入。
 4. 校验：`/data/adb/lspd/cli status --json` 返回 `"success": true`，logcat 出现
    `D/VectorZygiskBridge onTransact: action=GET_BINDER callerUid=...`。
 
-**顺序是关键**：`vectord` 必须在 system_server 之前就位。先起框架、后起 daemon 会得到
+**顺序**：`vectord` 必须在 system_server 之前就位。先起框架、后起 daemon 会得到
 `E/VectorDaemon: No Vector module reached system_server`，管理器一直显示「未激活」。
 
 判定「已激活」以 `cli status` 为准；Vector 2.2 **不会**在 `service list` 里注册 `serial_vector`，
