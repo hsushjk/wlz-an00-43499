@@ -1,6 +1,6 @@
 # 架构
 
-这台机器的 root 全在用户态完成：没有 bootloader 解锁、没有 boot 镜像补丁、没有 magiskinit。
+root 在用户态完成、没有 magiskinit。
 下面按链路自上而下说明每一环为什么必须存在，以及它依赖的内核/SELinux 事实。
 
 ## 总览
@@ -31,11 +31,11 @@
 ## 1. 漏洞与 relay
 
 `libexp.so` 是设备自带的 userspace 内核洞（CVE-2026-43499），通过 `LD_PRELOAD` 加载到
-`sh` 进程执行。它做三件事：
+`sh` 进程执行：
 
 1. 篡改内核对象拿到一次性的 root 执行能力，成功后留下 relay `/dev/.hwroot_dev/hu`
    （该路径编译在 payload 里）；
-2. 把持有被改写页的进程（`cve-exp64-*`）的 `oom_score_adj` 设为 `-1000` 保护起来；
+2. 把持有被改写页的进程（`cve-exp64-*`）的 `oom_score_adj` 设为 `-1000` 保护；
 3. 进程退出后**自删** `/data/local/tmp/stub/libexp.so`（正常行为，不是脚本错误）。
 
 `wlz.py` 以固定环境变量调用它：
@@ -66,7 +66,7 @@
 除自身 inode 外还认 `su` 的 inode 与 `/proc/<pid>/cmdline` 里的 `su`，并在 `cred.uid < 10000`
 时放行普通 App 作为客户端——真正的 root 授权仍由 `policies` 表决定。
 
-## 3. su 的发布与 /vendor/bin 影子
+## 3. su 的发布与 /vendor/bin
 
 App 找 `su` 只走 `$PATH`，本机 `$PATH` 上唯一可写目录是 `/vendor/bin`：
 
@@ -106,16 +106,6 @@ AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，wa
 
 ## 6. Zygisk 与 Vector
 
-见 [ZYGISK.md](ZYGISK.md)。一句话：Zygisk Next 只在 **init 拉起新 zygote** 时向其要
+见 [ZYGISK.md](ZYGISK.md)：Zygisk Next 只在 **init 拉起新 zygote** 时向其要
 `libzygisk.so`，所以只能 `setprop ctl.restart zygote`；Vector 的 `vectord` 必须先于新
-`system_server` 就位，否则系统桥永远建不起来。
-
-## 7. 设计取舍
-
-| 选择 | 原因 | 代价 |
-| --- | --- | --- |
-| 不改 boot / 不刷分区 | 无法解锁 BL | root 不持久，重启重来 |
-| 守护在用户态自己启动 | 没有 magiskinit 路径 | 需自己维护 `MAGISKTMP`、`su` 发布、模块阶段 |
-| `/vendor/bin` 用 tmpfs 影子 | `$PATH` 里唯一可写目录 | 每次 root 都要回填与回放标签 |
-| App 走 `su` 子进程探测 | libsu 输出不可用 | 4 秒轮询、首帧可能显示 `?` |
-| 内置 Zygisk 关闭，改用 Zygisk Next | 官方 Zygisk 依赖 magiskinit/property 注入 | 多一层模块与 zygote 重启 |
+`system_server` 就位
