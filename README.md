@@ -71,7 +71,7 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 | `ADB` | adb 可执行文件路径。默认 `$ANDROID_HOME/platform-tools/adb`，再退回 PATH |
 | `ANDROID_SERIAL` | 多设备时指定序列号（与 adb 自身语义一致） |
 | `WLZ_MAGISK` | 要部署的 magisk 二进制。默认 `build/magisk` |
-| `WLZ_APK` | Magisk APK 路径（仅用于取 `util_functions.sh`）。默认 `out/app-release.apk`（缺失时回退 `out/app-debug.apk`） |
+| `WLZ_APK` | Magisk APK 路径（仅用于取 `util_functions.sh`）。默认 `out/app-release.apk`（本地构建产物，缺失时可从 Releases 下载后重命名） |
 
 `--binary <path>` 可单独指定 magisk；其余参数无。
 
@@ -131,7 +131,7 @@ tools/build_arm.py      用 NDK 编一个 device/src 里的探针
 tools/soak.py           稳定性浸泡：定时采样 su / uptime
 device/src/             研究用 C 探针（ubridge、tracer、namespace）
 build/                  payload.so、magisk 二进制、util_functions.sh
-out/app-release.apk    配套 Magisk App（个人签名 release 版）
+out/                    本地构建输出（不入库；APK 发布在 GitHub Releases）
 docs/                   架构、稳定性、Zygisk、排障、开发说明
 ```
 

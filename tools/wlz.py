@@ -424,7 +424,7 @@ def cmd_root(args):
     checks = status_checks()
     ok = report(checks, required=3)
     if not app_uid():
-        print("[!] Magisk App 未安装：adb install out/app-release.apk（或 out/app-debug.apk）")
+        print("[!] Magisk App 未安装：从 GitHub Releases 下载 magisk-hw-43499-*.apk 安装（本地构建则 adb install out/app-release.apk）")
     return 0 if ok else 1
 
 

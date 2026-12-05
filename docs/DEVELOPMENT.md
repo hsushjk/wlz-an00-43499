@@ -12,7 +12,7 @@ tools/build_arm.py   用 NDK 编 device/src 里的探针
 tools/soak.py        浸泡测试（复用 wlz.py 的 adb 层）
 device/src/          研究探针，正常流程不依赖
 build/               payload.so / magisk / util_functions.sh
-out/                 预编译 APK
+out/                 本地构建输出（不入库；发布版 APK 见 GitHub Releases）
 docs/                文档
 ```
 
@@ -60,7 +60,7 @@ cd app
 ```
 
 产物：`native/out/arm64-v8a/magisk` 与 `app/apk/build/outputs/apk/release/apk-release.apk`。
-本工具仓库的 `build/magisk` 与 `out/app-release.apk` 就是这两者的快照；换二进制时同步更新。
+`build/magisk` 是二进制快照，跟随仓库；APK 不提交，发布时作为 GitHub Release 资产上传，并更新 Release 说明里的 SHA-256。
 
 App 现在是固定包名 `com.hw.m43499` 的 release 版（个人签名，签名配置来自 fork 根目录的
 `config.prop`，不入库）。包名硬编码在 fork 的 `app/build-logic/src/main/java/Setup.kt`

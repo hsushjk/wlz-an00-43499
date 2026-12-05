@@ -7,7 +7,7 @@
 | `[-] no adb device` | USB 模式不对 / 未授权调试 | 手机切「传输文件」模式，确认 `adb devices` 出现设备；必要时 `adb kill-server && adb start-server` |
 | `[-] no relay; the exploit did not take` | 漏洞失败，内核状态残留 | 重启手机，等 `sys.boot_completed=1` 后重跑 `root`；不要连续重试 |
 | 跑完 `root` 但 `su` 提示 `Permission denied` | 策略未写 / `MAGISKTMP` 缺失 | 重跑 `root`；检查 `/dev/dtag` 与 `.magisk/alt/su` 是否存在 |
-| `status` 里 magisk app 一直是 `[--]` | App 未安装或包名不符 | 安装 `out/app-release.apk`（`com.hw.m43499`）；确认 `pm list packages com.hw.m43499` |
+| `status` 里 magisk app 一直是 `[--]` | App 未安装或包名不符 | 从 GitHub Releases 下载安装 APK（`com.hw.m43499`）；确认 `pm list packages com.hw.m43499` |
 | App 显示「未安装 Magisk」但进程在跑 | libsu 缓存 / 版本读取失败 | 重开 App；仍不行则重装 App 后重跑 `root` |
 | 模块安装报 `Please install Magisk v20.4+!` | 缺 `/data/adb/magisk/util_functions.sh` | 重跑 `root`（`ensure_magisk_bin()` 会补）；或手动从 APK assets 复制 |
 | `zygisk` 后 zygote 里没有 `libzygisk` | `zygisksu/disable` 标记存在 / daemon 是旧的 / 没起 monitor（`inject_state:4`） | 按 [ZYGISK.md](ZYGISK.md) 的配方重来（含 `zygiskd service-stage`）；不要只重启 `zygote_secondary` |
