@@ -53,17 +53,36 @@ if not sys.stdout.isatty():
 
 
 def _find_adb():
-    """Locate adb without a machine-specific path."""
+    """Locate adb: $ADB, an SDK install, PATH, then common Windows bundles."""
+    import shutil
     explicit = os.environ.get("ADB")
-    if explicit:
+    if explicit and os.path.isfile(explicit):
         return explicit
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-    if sdk:
-        exe = "adb.exe" if os.name == "nt" else "adb"
-        candidate = os.path.join(sdk, "platform-tools", exe)
-        if os.path.isfile(candidate):
-            return candidate
-    return "adb"
+    exe = "adb.exe" if os.name == "nt" else "adb"
+    for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        sdk = os.environ.get(key)
+        if sdk:
+            candidate = os.path.join(sdk, "platform-tools", exe)
+            if os.path.isfile(candidate):
+                return candidate
+    found = shutil.which("adb")
+    if found:
+        return found
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA", "")
+        prog = os.environ.get("ProgramFiles", "")
+        prog86 = os.environ.get("ProgramFiles(x86)", "")
+        candidates = [
+            os.path.join(local, "Android", "Sdk", "platform-tools", exe),
+            os.path.join(local, "Programs", "scrcpy", exe),
+            os.path.join(prog, "scrcpy", exe),
+            os.path.join(prog, "Escrcpy", "resources", "extra", "win", "scrcpy", exe),
+            os.path.join(prog86, "Escrcpy", "resources", "extra", "win", "scrcpy", exe),
+        ]
+        for candidate in candidates:
+            if os.path.isfile(candidate):
+                return candidate
+    return "adb" if shutil.which("adb") else ""
 
 
 ADB = _find_adb()
@@ -102,10 +121,14 @@ def _scratch(name):
 
 
 def adb(*args, timeout=180):
+    if not ADB:
+        sys.exit("[-] adb not found: set ADB to adb.exe, or install platform-tools")
     cmd = [ADB] + (["-s", SERIAL] if SERIAL else []) + list(args)
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return (p.stdout or "") + (p.stderr or "")
+    except FileNotFoundError:
+        sys.exit("[-] cannot execute adb: %s" % ADB)
     except subprocess.TimeoutExpired:
         return "<timeout>"
 
@@ -395,9 +418,13 @@ def cmd_root(args):
     grant_policies(app_uid())
     publish_su()
     ensure_magisk_bin()
-    # Only the first four rows are this command's promise; the Zygisk and
-    # Xposed rows are informational (`zygisk` / `xposed` own those layers).
-    return 0 if report(status_checks(), required=4) else 1
+    # The app is optional: the first three rows are this command's promise,
+    # the rest (app, Zygisk, Xposed) are reported for context.
+    checks = status_checks()
+    ok = report(checks, required=3)
+    if not app_uid():
+        print("[!] Magisk App 未安装：adb install out/app-release.apk（或 out/app-debug.apk）")
+    return 0 if ok else 1
 
 
 def status_checks():
