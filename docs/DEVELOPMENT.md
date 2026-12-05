@@ -67,7 +67,7 @@ App 现在是固定包名 `com.hw.m43499` 的 release 版（个人签名，签�
 （`applicationId`）与 `app/core/build.gradle.kts`（`APP_PACKAGE_NAME`）。旧版原包名
 `com.topjohnwu.magisk` 的 App 不要再装。
 
-## 调试小抄
+## 调试
 
 ```powershell
 # 设备上直接看 relay
@@ -82,11 +82,3 @@ adb shell /data/adb/lspd/cli status --json
 # 内核日志（root）
 python tools\wlz.py su -c 'dmesg | tail -80'
 ```
-
-## 约定
-
-- `tools/*.py` 只用标准库；注释用英文，面向用户的提示用中文。
-- 任何会重启 zygote 的操作都要先确认 `zn-daemon` 已就绪（见 [ZYGISK.md](ZYGISK.md)）。
-- 不要提交 `state/`、`shots/`、`__pycache__/` 与日志。
-- 发布前跑一遍 `python tools\py_compile` 等价检查：`python -m py_compile tools\*.py`；
-  设备上跑 `python tools\wlz.py status` 与 `python tools\soak.py 2`（2 分钟浸泡）。
