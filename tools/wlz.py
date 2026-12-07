@@ -258,18 +258,41 @@ def publish_su():
     The app only looks for `su` on $PATH, and the one directory on that path we
     can write is /vendor/bin.  The stock directory is erofs (read-only), so a
     tmpfs is mounted over it and repopulated from VINIMG.
+
+    IMPORTANT: the mount source must be literally `magisk`, not `tmpfs`.
+    magiskd's denylist unmount (native/src/core/mount.rs::revert_unmount) only
+    touches mounts whose source == "magisk" or whose root starts with
+    "/adb/modules".  A plain `tmpfs` source makes the denylist blind to this
+    shadow, so a denylisted app would still see /vendor/bin/su.  With the
+    `magisk` label, a denylisted app gets this overlay unmounted during
+    specialization: su disappears and the stock erofs /vendor/bin (with all
+    normal vendor binaries but no su) shows through instead.
     """
     relay(
         "if [ ! -d %(img)s ]; then mkdir -p %(img)s; cp -a /vendor/bin/. %(img)s/; fi"
         % {"img": VINIMG}
     )
-    script = """
-if ! mount | grep -q " on /vendor/bin type tmpfs"; then
-  mount -t tmpfs tmpfs -o mode=755 /vendor/bin || exit 2
+    script = r"""
+# Only a single layer whose source is literally `magisk` is denylist-aware.
+# Reuse it as-is; otherwise peel every old layer (an earlier release mounted
+# this with source `tmpfs`, which the denylist cannot see) before re-mounting.
+layers=$(grep -c ' /vendor/bin ' /proc/self/mountinfo)
+if [ "$layers" -eq 1 ] && grep ' /vendor/bin ' /proc/self/mountinfo | grep -q ' - tmpfs magisk '; then
+  :  # already correct
+else
+  i=0
+  while [ "$i" -lt 8 ] && grep -q ' /vendor/bin ' /proc/self/mountinfo; do
+    umount -l /vendor/bin 2>/dev/null
+    sleep 1
+    i=$((i + 1))
+  done
+  grep -q ' /vendor/bin ' /proc/self/mountinfo && { echo "cannot clear old /vendor/bin mounts"; exit 2; }
+  mount -t tmpfs magisk -o mode=755 /vendor/bin || exit 2
   cp -a %(img)s/. /vendor/bin/ 2>/dev/null
 fi
 ln -sf %(image)s/magisk /vendor/bin/magisk
 ln -sf %(su)s /vendor/bin/su
+echo source=$(grep ' /vendor/bin ' /proc/self/mountinfo | head -1 | sed 's/.* - tmpfs \([^ ]*\).*/\1/')
 echo files=$(ls /vendor/bin | wc -l)
 """ % {"img": VINIMG, "su": SU, "image": IMAGE}
     local = _scratch("wlz_vendor.sh")

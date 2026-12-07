@@ -25,21 +25,45 @@
 
 ## 环境检测（Momo 等）
 
-环境检测 App 通常报四类，全部是**全系统可见**特征，把它加入 denylist 也消不掉：
-Momo 不按包名做 namespace 过滤，它直接看自己进程里能看见什么。
+环境检测 App（Momo 等）看的是**自己进程里能看见什么**。四类报告项里，
+两类可以按进程隐藏，两类属于全系统特征。
 
 | 报告项 | 真实来源 | 能否关掉 |
 | --- | --- | --- |
-| 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | 不能，删了就没有 `su` 命令 |
+| 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | **能，按应用**：把目标 App 加入 Magisk denylist（排除列表），该 App 启动时 su 挂载被卸载，`su` 文件对它不存在 |
 | SELinux 允许 neverallow 条目 | root 的 sepolicy 给 `zygote`/`system_server` 加了 `process execmem` | 不能（root 策略本身）；其中 Zygisk 注入需要的那两条由 ZN 自带规则提供 |
-| 找到 Magisk | momo 命名空间里 28 条 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 不能，实测开启 ZN `enforce-denylist` 并重启 zygote 后依然是 28 条 |
+| 找到 Magisk | momo 命名空间里 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 不能，实测开启 ZN `enforce-denylist` 并重启 zygote 后依然可见 |
 | ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 或 App「停止 Zygisk / 框架」会 `resetprop -d` 掉它，实测这一项消失 |
 
-所以「关闭态破坏最小」的做法是：不需要 Zygisk/Xposed 时跑 `python tools\wlz.py stop`
-（或 App 设置 → 临时 root 扩展 → 停止 Zygisk / 框架）。它会杀掉两层 daemon、删掉
-dex2oat 属性、给两层模块打 `disable` 防止下次开机复活；此时 Momo 从 4 项降到 3 项。
-想连剩下 3 项也消掉，只能彻底不开 root（重启后什么都不跑）——那就不叫临时 root 了。
-`stop` 之后要恢复，跑 `wlz.py zygisk` / `xposed`，或 App 里点对应按钮。
+### 让指定应用看不到 su
+
+Magisk 的 denylist 就是干这个的：**在排除列表里的应用看不到 root**，
+其它应用照常用 su。用法：
+
+```powershell
+python tools\wlz.py su -c "magisk --denylist add 目标.包名"
+```
+
+关键实现点：`publish_su()` 把 `/vendor/bin` 的 tmpfs 挂载 **source 必须是
+`magisk`**（不是 `tmpfs`）。magiskd 的 `revert_unmount()` 只卸载 source 为
+`magisk` 或 root 以 `/adb/modules` 开头的挂载；早期版本用 `tmpfs` 作 source，
+denylist 对它完全无效。本版本已修正，且 `root` 会原地纠正旧标签挂载。
+验证（denylist 生效时 su 应消失，vendor 其它二进制应保留）：
+
+```powershell
+python tools\wlz.py su -c 'magisk --denylist exec sh -c "command -v su || echo NO_SU; ls /vendor/bin | wc -l"'
+# 期望：NO_SU 和一个接近原厂的数量（约 286）
+```
+
+注意 denylist 在**应用进程 specialization 时**生效：加完列表要强制停掉并重开目标 App
+才会看到效果。实测 Momo 加入后从 4 项降到 2 项（su 与 ART 两项消失，前提是同时 stop 了 Vector）。
+
+### 关闭态破坏最小
+
+不需要 Zygisk/Xposed 时跑 `python tools\wlz.py stop`
+（或 App 设置 → 临时 root 扩展 → 停止 Zygisk / 框架）：杀两层 daemon、删 dex2oat
+属性、给两层模块打 `disable` 防止下次开机复活。`stop` 之后要恢复，
+跑 `wlz.py zygisk` / `xposed`，或 App 里点对应按钮。
 
 ## 收集信息
 
