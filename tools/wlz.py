@@ -557,6 +557,29 @@ def wait_injected(timeout=30):
     return injected
 
 
+def cmd_stop(args):
+    """Turn off Zygisk / Vector and clear their runtime traces.
+
+    The su link, the Magisk module mounts and the root sepolicy are global by
+    design; removing them would also remove the temporary root. This only
+    undoes what the optional layers own: their daemons, the runtime dex2oat
+    property Vector installs, and the boot-time disable markers.
+    """
+    if not relay_ready() and not start_exploit():
+        return 1
+    relay("kill -9 $(pidof vectord) 2>/dev/null; killall -9 zn-daemon 2>/dev/null")
+    resetprop = "/vendor/bin/resetprop"
+    if not relay("test -x %s" % resetprop):
+        resetprop = "/data/local/mg7/resetprop"
+    relay("%s -d dalvik.vm.dex2oat-flags 2>/dev/null" % resetprop)
+    relay("touch %s/zygisksu/disable %s/zygisk_vector/disable 2>/dev/null"
+          % (MODULES, MODULES))
+    flags = relay("getprop dalvik.vm.dex2oat-flags").strip()
+    print("[+] layers stopped; dex2oat flags now: %s" % (flags or "(stock)"))
+    print("[*] su, Magisk mounts and root sepolicy remain (part of the root itself)")
+    return 0
+
+
 def cmd_zygisk(args):
     """Enable Zygisk Next and hand it a fresh zygote."""
     if not relay_ready() and not start_exploit():
@@ -639,6 +662,7 @@ def main():
     p.set_defaults(fn=cmd_root)
     sub.add_parser("zygisk").set_defaults(fn=cmd_zygisk)
     sub.add_parser("xposed").set_defaults(fn=cmd_xposed)
+    sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     sub.add_parser("su").set_defaults(fn=cmd_su)
 

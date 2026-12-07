@@ -23,6 +23,24 @@
 | 软重启后 Xposed 没了 | `stop; start` 只保留 root 与 Zygisk | 重跑 `wlz.py xposed` |
 | 普通重启后全没了 | 预期行为（root 不持久） | `python tools\wlz.py root` |
 
+## 环境检测（Momo 等）
+
+环境检测 App 通常报四类，全部是**全系统可见**特征，把它加入 denylist 也消不掉：
+Momo 不按包名做 namespace 过滤，它直接看自己进程里能看见什么。
+
+| 报告项 | 真实来源 | 能否关掉 |
+| --- | --- | --- |
+| 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | 不能，删了就没有 `su` 命令 |
+| SELinux 允许 neverallow 条目 | root 的 sepolicy 给 `zygote`/`system_server` 加了 `process execmem` | 不能（root 策略本身）；其中 Zygisk 注入需要的那两条由 ZN 自带规则提供 |
+| 找到 Magisk | momo 命名空间里 28 条 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 不能，实测开启 ZN `enforce-denylist` 并重启 zygote 后依然是 28 条 |
+| ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 或 App「停止 Zygisk / 框架」会 `resetprop -d` 掉它，实测这一项消失 |
+
+所以「关闭态破坏最小」的做法是：不需要 Zygisk/Xposed 时跑 `python tools\wlz.py stop`
+（或 App 设置 → 临时 root 扩展 → 停止 Zygisk / 框架）。它会杀掉两层 daemon、删掉
+dex2oat 属性、给两层模块打 `disable` 防止下次开机复活；此时 Momo 从 4 项降到 3 项。
+想连剩下 3 项也消掉，只能彻底不开 root（重启后什么都不跑）——那就不叫临时 root 了。
+`stop` 之后要恢复，跑 `wlz.py zygisk` / `xposed`，或 App 里点对应按钮。
+
 ## 收集信息
 
 ```powershell

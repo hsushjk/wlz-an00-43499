@@ -21,6 +21,7 @@ python tools\wlz.py su -c id  # 以 root 执行命令
 ```powershell
 python tools\wlz.py zygisk    # 第 2 层：Zygisk Next（会重启一次 zygote）
 python tools\wlz.py xposed    # 第 3 层：Vector Xposed 框架（会再重启一次 zygote）
+python tools\wlz.py stop      # 关掉上面两层，回到纯 root 状态（痕迹最小）
 ```
 
 ## 能力
@@ -32,7 +33,10 @@ python tools\wlz.py xposed    # 第 3 层：Vector Xposed 框架（会再重启�
 | Xposed | `xposed` | Vector 的 `vectord` + 系统桥 | 第 2 层 | 需再跑一次 `xposed` |
 
 三层互相独立：只要 root 装模块跑脚本就只跑 `root`；要 Zygisk 模块（Shamiko 等）再跑 `zygisk`；
-要 Xposed 模块才需要 `xposed`。
+要 Xposed 模块才需要 `xposed`。`stop` 会关掉后两层并清掉 Vector 运行时写的 dex2oat 属性，
+回到纯 root 状态——这是痕迹最小的形态；App 里对应的就是「停止 Zygisk / 框架」。
+su 路径、模块挂载和 root sepolicy 属于 root 本身，无法在不牺牲 root 的前提下撤销，
+详见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) 的「环境检测」一节。
 
 ## 工作链路
 
@@ -61,6 +65,7 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 | `root [--mode standard\|disable]` | 等开机完成 → 缺 relay 就跑漏洞 → 选模块处理方式 → 部署并重启 magiskd → 发布 `/dev/dtag` 提示 → 授权 App 与 shell → 盖 `/vendor/bin` → 打印状态 |
 | `zygisk` | 删 `zygisksu/disable`、重起 `zn-daemon`、跑 `zygiskd service-stage` 起 monitor、`ctl.restart zygote`，校验 zygote maps 里的 `libzygisk` |
 | `xposed` | 第 2 层之上先起 `vectord`，再重启 zygote，用 `cli status --json` 校验系统桥 |
+| `stop` | 杀 `vectord`/`zn-daemon`、`resetprop -d dalvik.vm.dex2oat-flags`、给两层模块打 `disable`，回到纯 root |
 | `status` | 依次检查 relay / magiskd / su / Magisk App / zn-daemon / 注入 / vectord / 系统桥 |
 | `su [-c] <命令>` | 通过 `su` 执行；`-c` 可省略 |
 
