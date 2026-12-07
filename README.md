@@ -90,13 +90,15 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 ## Magisk App（配套 fork）
 
 - 版本号与上游一致（`31.1`，versionCode `31100`），`magisk -v` → `31.1:MAGISK:R`。
-- 主页只显示当前已安装版本，没有「重新安装 / 更新」按钮，避免误触。
+- 主页只显示当前已安装版本，状态区是 SELinux / Zygisk / Xposed 三格（不再显示 Ramdisk）；没有「重新安装 / 更新」按钮，避免误触。
 - 顶栏只剩电源菜单；菜单里的**软重启**会先弹确认框，执行 `stop; sleep 2; start` 重启全部用户态
   （EMUI 会静默忽略 `reboot userspace`）。root 与 Zygisk 保留，Xposed 需要重跑 `wlz.py xposed`。
-- 设置页：`临时 root 扩展`（启动 Zygisk / 启动 Zygisk+Xposed / 停止）→ 主题语言 → Superuser →
+- 设置页：`临时 root 扩展`（挂载模块 / 启动 Zygisk / 启动 Zygisk+Xposed / 停止）→ 主题语言 → Superuser →
   Magisk → 故障排查；原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
 - 主页底部：仓库 → 关于上游 → 支持上游。
 - 模块列表按 `zn-daemon` 是否在跑判断 Zygisk 是否可用，使用 Zygisk Next 时不会误报「暂停加载」。
+- 装完/启用模块后点 **挂载模块**：重启 magiskd 并重跑 post-fs-data，把 `/data/adb/modules` 重新挂进系统；
+  期间 root 会短暂中断，已经在跑的应用要自己重启才能看到新挂载。
 - 设置 → 故障排查 →「root 后崩溃信息收集」：打包 pstore / dmesg / logcat / magisk.db 到
   `/sdcard/Download/magisk-trap-<时间戳>.zip`。
 
@@ -104,7 +106,6 @@ App 与工具链都不自动安装 App，也不会在 root 后自动更新它。
 
 ## 已知问题/限制
 
-- **Ramdisk 显示「是」**：界面文案，本机并没有 boot ramdisk。。
 - **SELinux**：`enforce=1`；可用域是漏洞留下的 `u:r:toolbox:s0`，`su` 子进程也在该域，
   访问 `untrusted_app` 的路径需要单独放行或改用 App 自己执行。
 
