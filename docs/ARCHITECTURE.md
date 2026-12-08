@@ -106,9 +106,15 @@ AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，wa
 白名单模式在 `is_deny_target()` 开头反转判定：uid 的 app_id < 10000（root / shell / 系统 uid）
 恒返回 false，普通 App 返回 `!whitelist_contains(uid)`。`update_deny_flags()` 同时置
 `DenyListEnforced`（内部 flag 名保留以兼容 Zygisk 公开 API），保证两条路径都生效。
-名单存在 `allowlist(package_name)` 表，由 `magisk --whitelist ...` 经原生 socket CLI 管理
-（Rust 只做参数透传，内部符号 `denylist_*` / `RequestCode::DENYLIST` 保留以兼容 cxx bridge）。
-DB schema 15 会删除旧 `denylist` 表及其 settings 键。
+名单存在 `allowlist(package_name, process)` 表（schema 16 复合主键，`process=''` = 整包），
+由 `magisk --whitelist ...` 经原生 socket CLI 管理（Rust 只做参数透传，内部符号
+`denylist_*` / `RequestCode::DENYLIST` 保留以兼容 cxx bridge）。DB schema 15 删除旧
+`denylist` 表；schema 16 重建 allowlist 加 process 列，v15 行迁为 `process=''`。
+
+进程级判定：`whitelist_contains(uid, process)` 先查整包规则（`process=''` 命中即放行），
+否则要求进程名精确匹配。process 来源是 logcat `am_proc_start`(tag 30014) 的 process_name
+（本机 ZN 独立注入下唯一生效路径）与 Zygisk `GetInfo` 的 nice_name。su 闸门
+`allowlist_contains_uid()` 仍按 uid 判定（任一条目即开），可见性才按进程细分。
 
 **su 授权闸门**（`utils.cpp::allowlist_contains_uid()`，经 cxx bridge 暴露给 Rust）：
 白名单不只是隐藏开关，还是 su 授权的硬约束。`su/daemon.rs::get_su_info()` 在 3 秒缓存

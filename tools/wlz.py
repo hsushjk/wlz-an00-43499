@@ -490,16 +490,18 @@ def cmd_whitelist(args):
     mg = IMAGE + "/magisk"
     action = getattr(args, "wl_action", None) or "status"
     pkg = getattr(args, "wl_pkg", None)
+    proc = getattr(args, "wl_proc", None) or ""
 
     # The manager is always allowed (enforced by the daemon); keep the CLI
-    # UX honest by reporting that too.
+    # UX honest by reporting that too. An optional process name narrows the
+    # rule to a single process (e.g. com.pkg:remote); omitted = whole package.
     mapping = {
         "on": "enable",
         "off": "disable",
         "status": "status",
         "ls": "ls",
-        "add": "add %s" % pkg,
-        "rm": "rm %s" % pkg,
+        "add": "add %s %s" % (pkg, proc),
+        "rm": "rm %s %s" % (pkg, proc),
     }
     if action in ("add", "rm") and not pkg:
         print("[-] whitelist %s needs a package name" % action)
@@ -732,6 +734,8 @@ def main():
         choices=["on", "off", "add", "rm", "ls", "status"],
     )
     w.add_argument("wl_pkg", nargs="?", default=None)
+    w.add_argument("wl_proc", nargs="?", default=None,
+                   help="optional process name, e.g. com.pkg:remote (default: whole package)")
     w.set_defaults(fn=cmd_whitelist)
 
     argv = sys.argv[1:]

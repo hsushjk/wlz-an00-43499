@@ -105,12 +105,19 @@ App 底部「访问权限」tab 是唯一入口：所有已安装应用一个列
 
 ```
 python wlz.py whitelist on              # 开启：默认对所有 App 藏 root
-python wlz.py whitelist add com.xxx.app  # 允许某个 App 看到 root + 拿到 su
-python wlz.py whitelist rm com.xxx.app   # 撤销允许
-python wlz.py whitelist ls               # 列出当前白名单
+python wlz.py whitelist add com.xxx.app  # 允许整个 App（所有进程）看到 root + 拿到 su
+python wlz.py whitelist add com.xxx.app com.xxx.app:remote  # 只放行这一个进程
+python wlz.py whitelist rm com.xxx.app   # 撤销整包规则
+python wlz.py whitelist ls               # 列出白名单（整包=裸包名，进程=pkg:process）
 python wlz.py whitelist status           # 查询开关状态
 python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可见
 ```
+
+**进程级细粒度**：`add pkg process` 只让该进程（如 `com.pkg:remote`）看到 root，同一 App
+的其它进程继续隐藏。真机验证：WPS 整包放行时主进程与 `:pushservice` 均 29 个挂载；
+只放行主进程后，`:pushservice` 降为 0。判定走 logcat 引擎的 `am_proc_start` 进程名，
+不依赖 Magisk 内置 Zygisk（本机是 ZN 独立注入）。注意进程级**只管可见性**——su 授权
+是 uid 级的，进程级条目配合 policies 授权即可拿到 su。App 的「访问权限」只管整包规则。
 
 此分支已**彻底移除原版 Magisk 的排除列表（denylist）**，白名单是唯一的隐藏机制：
 底层由 `magisk --whitelist` CLI 管理，`utils.cpp::allowlist_contains_uid()` 经 cxx bridge
