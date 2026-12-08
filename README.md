@@ -117,8 +117,9 @@ python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可
 接到 `su/daemon.rs` 与 `su/db.rs`，开启时重启隐藏引擎并杀掉已缓存的 zygote/app_zygote
 使隐藏立即生效。真机 Momo 4.4.1：开启后检测项从 4 项降到 1 项（仅剩 SELinux neverallow）。
 注意：白名单只隐藏「可见性」类特征，SELinux neverallow 规则、常驻进程自身的 maps、
-root 目录全局存在这三类硬伤它解决不了；uid < 10000 的系统应用（如天际通 uid 5525）
-因系统签名被豁免隐藏，仍可能检测到。
+root 目录全局存在这三类硬伤它解决不了。`uid < 10000` 的豁免已收紧为只保留
+root(0)/shell(2000)/webview(1053)/isolated(-1)；其它系统签名的厂商应用（如天际通
+uid 5525）不再豁免，重启其进程后挂载视图会被清空（真机 29→0），su 也被 native 闸门拒绝。
 
 ## Magisk App（配套 fork）
 

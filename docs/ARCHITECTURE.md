@@ -114,7 +114,9 @@ DB schema 15 会删除旧 `denylist` 表及其 settings 键。
 白名单不只是隐藏开关，还是 su 授权的硬约束。`su/daemon.rs::get_su_info()` 在 3 秒缓存
 之前调用它——不在白名单的 uid 直接 `SuInfo::deny`；`su/db.rs::uid_granted_root()` 同步
 校验 Zygisk 的 `ProcessGrantedRoot` flag。因此仅写 `policies` 而不进 `allowlist` 拿不到
-root，绕过 App 直接调 `su` 也一样。管理器与 uid < 10000（shell 等）在闸门内豁免。
+root，绕过 App 直接调 `su` 也一样。管理器与 `is_exempt_sys_uid()` 保留豁免：
+root(0)/shell(2000)/webview(1053)/isolated(-1)，其余 `uid < 10000` 的厂商系统签名应用
+（如天际通 uid 5525）不再豁免，需进 allowlist 才能拿 su、才能看到 root。
 App 的「访问权限」tab 一次勾选同时写 `allowlist` + `policies`，即建立在这个硬闸门之上。
 
 继承了原 deny 引擎的底层能力并针对白名单修正：
