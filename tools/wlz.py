@@ -23,9 +23,11 @@ Commands:
     python wlz.py xposed                           add Vector Xposed (layer 3)
     python wlz.py status                           report every layer
     python wlz.py su [-c] <command>                run a command as root
-    python wlz.py whitelist [on|off|add PKG|rm PKG|ls|status]
+    python wlz.py whitelist [on|off|add PKG [PROC]|rm PKG [PROC]|
+                             adduid UID|rmduid UID|ls|status]
                                                    Shamiko-style hide: root visible
-                                                   only to allowlisted packages
+                                                   only to allowlisted packages;
+                                                   adduid/rmduid manage raw uid rules
 
 Environment:
     ADB            path to adb (default: $ANDROID_HOME/platform-tools, then PATH)
@@ -502,16 +504,23 @@ def cmd_whitelist(args):
         "ls": "ls",
         "add": "add %s %s" % (pkg, proc),
         "rm": "rm %s %s" % (pkg, proc),
+        # Raw uid rules (`#uid` rows in ls): cover every package/process that
+        # shares the uid (sharedUserId groups, clones).
+        "adduid": "adduid %s" % pkg,
+        "rmduid": "rmduid %s" % pkg,
     }
     if action in ("add", "rm") and not pkg:
         print("[-] whitelist %s needs a package name" % action)
+        return 1
+    if action in ("adduid", "rmduid") and not pkg:
+        print("[-] whitelist %s needs a uid" % action)
         return 1
     cmd = mapping[action]
     out = relay("MAGISKTMP=%s %s --whitelist %s 2>&1" % (IMAGE, mg, cmd))
     for line in out.splitlines():
         if line.strip():
             print("  " + line.strip())
-    if action in ("add", "rm"):
+    if action in ("add", "rm", "adduid", "rmduid"):
         return 0 if "error" not in out.lower() else 1
     if action == "status":
         # The CLI prints "Whitelist is enabled" on stderr when whitelist mode
@@ -731,7 +740,7 @@ def main():
         "wl_action",
         nargs="?",
         default="status",
-        choices=["on", "off", "add", "rm", "ls", "status"],
+        choices=["on", "off", "add", "rm", "adduid", "rmduid", "ls", "status"],
     )
     w.add_argument("wl_pkg", nargs="?", default=None)
     w.add_argument("wl_proc", nargs="?", default=None,

@@ -109,6 +109,8 @@ python wlz.py whitelist add com.xxx.app  # 允许整个 App（所有进程）看
 python wlz.py whitelist add com.xxx.app com.xxx.app:remote  # 只放行这一个进程
 python wlz.py whitelist rm com.xxx.app   # 撤销整包规则
 python wlz.py whitelist ls               # 列出白名单（整包=裸包名，进程=pkg:process）
+python wlz.py whitelist adduid 10283     # 原始 uid 规则：覆盖共用此 uid 的一切包/进程
+python wlz.py whitelist rmduid 10283     # 撤销 uid 规则
 python wlz.py whitelist status           # 查询开关状态
 python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可见
 ```
@@ -118,6 +120,11 @@ python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可
 只放行主进程后，`:pushservice` 降为 0。判定走 logcat 引擎的 `am_proc_start` 进程名，
 不依赖 Magisk 内置 Zygisk（本机是 ZN 独立注入）。注意进程级**只管可见性**——su 授权
 是 uid 级的，进程级条目配合 policies 授权即可拿到 su。App 的「访问权限」只管整包规则。
+
+**uid 级规则（最强）**：`adduid <uid>` 直接把整个 uid 加入允许列表——共享 `sharedUserId` 的
+包组、应用分身/克隆（不同 uid 则是独立规则）全部覆盖。uid 命中时包/进程规则冗余，CLI `ls`
+以 `#10283` 这样的 `#` 开头行显示（包名不可能含 `#`，无歧义）。App 规则编辑对话框里
+"整个 uid" 开关管理同一条规则，开启时下面的整包/进程子设置自动禁用。
 
 此分支已**彻底移除原版 Magisk 的排除列表（denylist）**，白名单是唯一的隐藏机制：
 底层由 `magisk --whitelist` CLI 管理，`utils.cpp::allowlist_contains_uid()` 经 cxx bridge
