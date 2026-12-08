@@ -110,6 +110,13 @@ AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，wa
 （Rust 只做参数透传，内部符号 `denylist_*` / `RequestCode::DENYLIST` 保留以兼容 cxx bridge）。
 DB schema 15 会删除旧 `denylist` 表及其 settings 键。
 
+**su 授权闸门**（`utils.cpp::allowlist_contains_uid()`，经 cxx bridge 暴露给 Rust）：
+白名单不只是隐藏开关，还是 su 授权的硬约束。`su/daemon.rs::get_su_info()` 在 3 秒缓存
+之前调用它——不在白名单的 uid 直接 `SuInfo::deny`；`su/db.rs::uid_granted_root()` 同步
+校验 Zygisk 的 `ProcessGrantedRoot` flag。因此仅写 `policies` 而不进 `allowlist` 拿不到
+root，绕过 App 直接调 `su` 也一样。管理器与 uid < 10000（shell 等）在闸门内豁免。
+App 的「访问权限」tab 一次勾选同时写 `allowlist` + `policies`，即建立在这个硬闸门之上。
+
 继承了原 deny 引擎的底层能力并针对白名单修正：
 ① whitelist 引擎自身启动 logcat 线程，不依赖任何 denylist 开关；
 ② `logcat.cpp` 对 isolated service（UID 90000）原本因父进程不在 `zygote_map` 而跳过，

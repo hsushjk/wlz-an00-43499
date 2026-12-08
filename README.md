@@ -93,14 +93,19 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 
 选 2 时给 `/data/adb/modules/*` 每个模块打 `.disable`（已打过跳过），适合「root获取后死机」；
 
-## 白名单隐藏（Shamiko 式）
+## 统一访问列表 / 白名单（Shamiko 式 + native su 闸门）
 
-默认 root 对所有 App 可见（`whitelist` 关闭）。开启后**反过来**：所有普通 App 都看不到
-su / Magisk 挂载，只有白名单里的包保留视图；管理器自身永远在白名单里，不受开关影响。
+App 底部「访问权限」tab 是唯一入口：所有已安装应用一个列表、一个勾选，
+一次同时写 `allowlist`（root 可见性）与 `policies`（su 授权）。**未加入列表的应用
+既看不到 root 也拿不到 su**——后者由 native 闸门强制保证：绕过 App 直接调 `su`、
+或只往 `policies` 写授权而不进 `allowlist`，一样拿不到 root。管理器与 shell(uid 2000)
+始终保留。勾选受生物识别保护，进入该 tab 会自动开启白名单模式。
+
+命令行同样可用（状态存在 `allowlist` DB 表）：
 
 ```
 python wlz.py whitelist on              # 开启：默认对所有 App 藏 root
-python wlz.py whitelist add com.xxx.app  # 允许某个 App 看到 root
+python wlz.py whitelist add com.xxx.app  # 允许某个 App 看到 root + 拿到 su
 python wlz.py whitelist rm com.xxx.app   # 撤销允许
 python wlz.py whitelist ls               # 列出当前白名单
 python wlz.py whitelist status           # 查询开关状态
@@ -108,12 +113,12 @@ python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可
 ```
 
 此分支已**彻底移除原版 Magisk 的排除列表（denylist）**，白名单是唯一的隐藏机制：
-底层驱动由 `magisk --whitelist` CLI 管理，状态存在 `allowlist` DB 表。开启时会自动重启
-隐藏引擎并杀掉已缓存的 zygote/app_zygote，使隐藏立即生效。
-真机 Momo 4.4.1：开启后检测项从 4 项降到 1–2 项（仅剩 SELinux neverallow，
-isolated 进程有一处已知的 namespace 竞态仍会报「找到 Magisk」）。关闭态与
-从未开启过完全一致，可随时切换。注意：白名单只隐藏「可见性」类特征，
-SELinux neverallow 规则、常驻进程自身的 maps、root 目录全局存在这三类硬伤它解决不了。
+底层由 `magisk --whitelist` CLI 管理，`utils.cpp::allowlist_contains_uid()` 经 cxx bridge
+接到 `su/daemon.rs` 与 `su/db.rs`，开启时重启隐藏引擎并杀掉已缓存的 zygote/app_zygote
+使隐藏立即生效。真机 Momo 4.4.1：开启后检测项从 4 项降到 1 项（仅剩 SELinux neverallow）。
+注意：白名单只隐藏「可见性」类特征，SELinux neverallow 规则、常驻进程自身的 maps、
+root 目录全局存在这三类硬伤它解决不了；uid < 10000 的系统应用（如天际通 uid 5525）
+因系统签名被豁免隐藏，仍可能检测到。
 
 ## Magisk App（配套 fork）
 
@@ -121,8 +126,9 @@ SELinux neverallow 规则、常驻进程自身的 maps、root 目录全局存在
 - 主页只显示当前已安装版本，状态区是 SELinux / Zygisk / Xposed 三格（不再显示 Ramdisk）；没有「重新安装 / 更新」按钮，避免误触。
 - 顶栏只剩电源菜单；菜单里的**软重启**会先弹确认框，执行 `stop; sleep 2; start` 重启全部用户态
   （EMUI 会静默忽略 `reboot userspace`）。root 与 Zygisk 保留，Xposed 需要重跑 `wlz.py xposed`。
-- 设置页：`临时 root 扩展`（挂载模块 / 启动 Zygisk / 启动 Zygisk+Xposed / 停止）→ 主题语言 → Superuser →
-  Magisk → 故障排查；原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
+- 设置页：`临时 root 扩展`（挂载模块 / 启动 Zygisk / 启动 Zygisk+Xposed / 停止）→ 主题语言 →
+  Magisk → 超级用户 → 故障排查；原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
+  白名单开关/入口已从设置页移除，统一由底部「访问权限」tab 管理。
 - 主页底部：仓库 → 关于上游 → 支持上游。
 - 模块列表按 `zn-daemon` 是否在跑判断 Zygisk 是否可用，使用 Zygisk Next 时不会误报「暂停加载」。
 - 装完/启用模块后点 **挂载模块**：重启 magiskd 并重跑 post-fs-data，把 `/data/adb/modules` 重新挂进系统；
