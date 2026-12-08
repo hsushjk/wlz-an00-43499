@@ -104,11 +104,12 @@ python wlz.py whitelist add com.xxx.app  # 允许某个 App 看到 root
 python wlz.py whitelist rm com.xxx.app   # 撤销允许
 python wlz.py whitelist ls               # 列出当前白名单
 python wlz.py whitelist status           # 查询开关状态
-python wlz.py whitelist off              # 关闭，回到传统 deny 行为
+python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可见
 ```
 
-实现在 fork 的 C++ deny 层（`is_deny_target` 反转 + `allowlist` DB 表），不动 Rust；
-开启时会自动重启隐藏引擎并杀掉已缓存的 zygote/app_zygote，使隐藏立即生效。
+此分支已**彻底移除原版 Magisk 的排除列表（denylist）**，白名单是唯一的隐藏机制：
+底层驱动由 `magisk --whitelist` CLI 管理，状态存在 `allowlist` DB 表。开启时会自动重启
+隐藏引擎并杀掉已缓存的 zygote/app_zygote，使隐藏立即生效。
 真机 Momo 4.4.1：开启后检测项从 4 项降到 1–2 项（仅剩 SELinux neverallow，
 isolated 进程有一处已知的 namespace 竞态仍会报「找到 Magisk」）。关闭态与
 从未开启过完全一致，可随时切换。注意：白名单只隐藏「可见性」类特征，

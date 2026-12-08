@@ -486,7 +486,7 @@ def cmd_status(args):
 
 
 def cmd_whitelist(args):
-    """Manage Shamiko-style whitelist mode through magiskd's deny CLI."""
+    """Manage Shamiko-style whitelist mode through magiskd's --whitelist CLI."""
     mg = IMAGE + "/magisk"
     action = getattr(args, "wl_action", None) or "status"
     pkg = getattr(args, "wl_pkg", None)
@@ -494,27 +494,27 @@ def cmd_whitelist(args):
     # The manager is always allowed (enforced by the daemon); keep the CLI
     # UX honest by reporting that too.
     mapping = {
-        "on": "whitelist enable",
-        "off": "whitelist disable",
-        "status": "whitelist status",
-        "ls": "whitelist ls",
-        "add": "whitelist add %s" % pkg,
-        "rm": "whitelist rm %s" % pkg,
+        "on": "enable",
+        "off": "disable",
+        "status": "status",
+        "ls": "ls",
+        "add": "add %s" % pkg,
+        "rm": "rm %s" % pkg,
     }
     if action in ("add", "rm") and not pkg:
         print("[-] whitelist %s needs a package name" % action)
         return 1
     cmd = mapping[action]
-    out = relay("MAGISKTMP=%s %s --denylist %s 2>&1" % (IMAGE, mg, cmd))
+    out = relay("MAGISKTMP=%s %s --whitelist %s 2>&1" % (IMAGE, mg, cmd))
     for line in out.splitlines():
         if line.strip():
             print("  " + line.strip())
     if action in ("add", "rm"):
         return 0 if "error" not in out.lower() else 1
     if action == "status":
-        # The CLI prints "Denylist is enforced" on stderr when whitelist mode
+        # The CLI prints "Whitelist is enabled" on stderr when whitelist mode
         # is active (and exits 0); relay() folds stderr into its output.
-        return 0 if "enforced" in out.lower() else 1
+        return 0 if "enabled" in out.lower() else 1
     return 0
 
 

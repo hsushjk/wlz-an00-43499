@@ -94,8 +94,8 @@ AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，wa
 
 ## 4.5 白名单隐藏（Shamiko 式）
 
-默认的 denylist 是「把个别 App 加入名单就对它隐藏」；白名单模式反过来：
-**默认对所有 App 隐藏，只有名单里的包能看到 root**。入口是 fork C++ deny 层
+此分支已彻底移除原版 Magisk 的 denylist（排除列表），白名单是唯一的隐藏机制：
+**默认对所有 App 隐藏，只有名单里的包能看到 root**。入口是 fork C++ hide 引擎
 `native/src/core/deny/utils.cpp` 的 `is_deny_target()`——两条 unmount 路径都汇聚到它：
 
 | 路径 | 触发 |
@@ -105,12 +105,17 @@ AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，wa
 
 白名单模式在 `is_deny_target()` 开头反转判定：uid 的 app_id < 10000（root / shell / 系统 uid）
 恒返回 false，普通 App 返回 `!whitelist_contains(uid)`。`update_deny_flags()` 同时置
-`DenyListEnforced`，保证两条路径都生效。名单存在 `allowlist(package_name)` 表，
-由 `magisk --denylist whitelist ...` 经原生 socket CLI 管理（Rust 只做参数透传，不改动）。
+`DenyListEnforced`（内部 flag 名保留以兼容 Zygisk 公开 API），保证两条路径都生效。
+名单存在 `allowlist(package_name)` 表，由 `magisk --whitelist ...` 经原生 socket CLI 管理
+（Rust 只做参数透传，内部符号 `denylist_*` / `RequestCode::DENYLIST` 保留以兼容 cxx bridge）。
+DB schema 15 会删除旧 `denylist` 表及其 settings 键。
 
-实现中修了两个原有问题：① whitelist 引擎打开时不依赖 `denylist=1`，自身启动 logcat 线程；
+继承了原 deny 引擎的底层能力并针对白名单修正：
+① whitelist 引擎自身启动 logcat 线程，不依赖任何 denylist 开关；
 ② `logcat.cpp` 对 isolated service（UID 90000）原本因父进程不在 `zygote_map` 而跳过，
-现补上 `app_zygote` 的 mnt ns 作为参照。启用时杀掉 usap/app_zygote，让隐藏对已缓存进程立即生效。
+现补上 `app_zygote` 的 mnt ns 作为参照；
+③ zygote 重启时重建 allowlist 缓存并清理已卸载包，避免 UID 变化导致的陈旧项。
+启用时杀掉 usap/app_zygote，让隐藏对已缓存进程立即生效。
 
 **局限**：只隐藏「可见性」类特征。SELinux neverallow 规则、常驻进程自身的 maps、
 root 目录全局存在这三类是硬伤，白名单解决不了（见 TROUBLESHOOTING.md）。

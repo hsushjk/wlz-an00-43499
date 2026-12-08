@@ -30,33 +30,35 @@
 
 | 报告项 | 真实来源 | 能否关掉 |
 | --- | --- | --- |
-| 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | **能，按应用**：把目标 App 加入 Magisk denylist（排除列表），该 App 启动时 su 挂载被卸载，`su` 文件对它不存在 |
+| 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | **能，按应用**：开启白名单后，未加入允许列表的 App 启动时 su 挂载被卸载，`su` 文件对它不存在 |
 | SELinux 允许 neverallow 条目 | root 的 sepolicy 给 `zygote`/`system_server` 加了 `process execmem` | 不能（root 策略本身）；其中 Zygisk 注入需要的那两条由 ZN 自带规则提供 |
-| 找到 Magisk | momo 命名空间里 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 不能，实测开启 ZN `enforce-denylist` 并重启 zygote 后依然可见 |
+| 找到 Magisk | momo 命名空间里 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 白名单可隐藏 su 挂载；worker 挂载项实测仍有 namespace 竞态，偶发可见 |
 | ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 或 App「停止 Zygisk / 框架」会 `resetprop -d` 掉它，实测这一项消失 |
 
 ### 让指定应用看不到 su
 
-Magisk 的 denylist 就是干这个的：**在排除列表里的应用看不到 root**，
-其它应用照常用 su。用法：
+此分支已移除 denylist，改用**白名单**：开启后默认对所有 App 隐藏 root，
+只有加入允许列表的 App 能看到 su。用法：
 
 ```powershell
-python tools\wlz.py su -c "magisk --denylist add 目标.包名"
+python tools\wlz.py whitelist on              # 开启白名单（默认对所有 App 藏 root）
+python tools\wlz.py whitelist add 目标.包名     # 需要 root 的 App 才加入允许列表
+python tools\wlz.py whitelist ls
 ```
 
 关键实现点：`publish_su()` 把 `/vendor/bin` 的 tmpfs 挂载 **source 必须是
 `magisk`**（不是 `tmpfs`）。magiskd 的 `revert_unmount()` 只卸载 source 为
 `magisk` 或 root 以 `/adb/modules` 开头的挂载；早期版本用 `tmpfs` 作 source，
-denylist 对它完全无效。本版本已修正，且 `root` 会原地纠正旧标签挂载。
-验证（denylist 生效时 su 应消失，vendor 其它二进制应保留）：
+隐藏对它完全无效。本版本已修正，且 `root` 会原地纠正旧标签挂载。
+验证（白名单生效时，未允许的进程里 su 应消失，vendor 其它二进制应保留）：
 
 ```powershell
-python tools\wlz.py su -c 'magisk --denylist exec sh -c "command -v su || echo NO_SU; ls /vendor/bin | wc -l"'
+python tools\wlz.py su -c 'magisk --whitelist exec sh -c "command -v su || echo NO_SU; ls /vendor/bin | wc -l"'
 # 期望：NO_SU 和一个接近原厂的数量（约 286）
 ```
 
-注意 denylist 在**应用进程 specialization 时**生效：加完列表要强制停掉并重开目标 App
-才会看到效果。实测 Momo 加入后从 4 项降到 2 项（su 与 ART 两项消失，前提是同时 stop 了 Vector）。
+注意隐藏在**应用进程 specialization 时**生效：改完允许列表要强制停掉并重开目标 App
+才会看到效果。实测未加入白名单的 Momo 从 4 项降到 2 项（su 与 ART 两项消失，前提是同时 stop 了 Vector）。
 
 ### 关闭态破坏最小
 
