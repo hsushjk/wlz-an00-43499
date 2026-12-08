@@ -229,8 +229,11 @@ def deploy_daemon(binary):
     push(binary, STUB + "/magisk-new")
     script = """
 T=%s
-for p in /proc/[0-9]*; do
-  grep -qa magiskd $p/cmdline 2>/dev/null && kill -9 ${p#/proc/} 2>/dev/null
+# Kill by process name (comm), not by cmdline substring: matching the full
+# cmdline also catches any su/relay shell whose arguments happen to mention
+# "magiskd", killing the caller and interrupting the deploy.
+for p in $(pidof magiskd); do
+  kill -9 $p 2>/dev/null
 done
 sleep 2
 cp -f %s/magisk-new $T/magisk
@@ -681,6 +684,10 @@ def cmd_xposed(args):
     if not relay("ls -d %s/zygisk_vector 2>/dev/null" % MODULES):
         print("[-] Vector module is not installed under %s" % MODULES)
         return 1
+    # A previous `stop` or `root --mode disable` leaves the module's disable
+    # flag behind; ZN skips disabled modules (modules64:0), so the Vector
+    # zygisk .so is never loaded and the manager stays "not activated".
+    relay("rm -f %s/zygisk_vector/disable" % MODULES)
     if not zn_up():
         return 1
     vec = relay(
