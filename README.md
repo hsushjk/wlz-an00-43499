@@ -68,6 +68,7 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 | `stop` | 杀 `vectord`/`zn-daemon`、`resetprop -d dalvik.vm.dex2oat-flags`、给两层模块打 `disable`，回到纯 root |
 | `status` | 依次检查 relay / magiskd / su / Magisk App / zn-daemon / 注入 / vectord / 系统桥 |
 | `su [-c] <命令>` | 通过 `su` 执行；`-c` 可省略 |
+| `whitelist [on\|off\|add PKG\|rm PKG\|ls\|status]` | Shamiko 式隐藏：默认对所有 App 藏 root，只有白名单里的包能看到（见下） |
 
 环境变量（都有默认值，可选）：
 
@@ -91,6 +92,27 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 ```
 
 选 2 时给 `/data/adb/modules/*` 每个模块打 `.disable`（已打过跳过），适合「root获取后死机」；
+
+## 白名单隐藏（Shamiko 式）
+
+默认 root 对所有 App 可见（`whitelist` 关闭）。开启后**反过来**：所有普通 App 都看不到
+su / Magisk 挂载，只有白名单里的包保留视图；管理器自身永远在白名单里，不受开关影响。
+
+```
+python wlz.py whitelist on              # 开启：默认对所有 App 藏 root
+python wlz.py whitelist add com.xxx.app  # 允许某个 App 看到 root
+python wlz.py whitelist rm com.xxx.app   # 撤销允许
+python wlz.py whitelist ls               # 列出当前白名单
+python wlz.py whitelist status           # 查询开关状态
+python wlz.py whitelist off              # 关闭，回到传统 deny 行为
+```
+
+实现在 fork 的 C++ deny 层（`is_deny_target` 反转 + `allowlist` DB 表），不动 Rust；
+开启时会自动重启隐藏引擎并杀掉已缓存的 zygote/app_zygote，使隐藏立即生效。
+真机 Momo 4.4.1：开启后检测项从 4 项降到 1–2 项（仅剩 SELinux neverallow，
+isolated 进程有一处已知的 namespace 竞态仍会报「找到 Magisk」）。关闭态与
+从未开启过完全一致，可随时切换。注意：白名单只隐藏「可见性」类特征，
+SELinux neverallow 规则、常驻进程自身的 maps、root 目录全局存在这三类硬伤它解决不了。
 
 ## Magisk App（配套 fork）
 

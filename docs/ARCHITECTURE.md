@@ -92,6 +92,29 @@ AudioFlinger 不发布，`system_server` 卡在 `AudioSystem.getParameters`，wa
 模块安装 / 启用 / 禁用全部走 App 自带的上游实现，不需要额外适配；`.disable` 标记在
 `root --mode disable` 与 App 的模块列表里都会用到。
 
+## 4.5 白名单隐藏（Shamiko 式）
+
+默认的 denylist 是「把个别 App 加入名单就对它隐藏」；白名单模式反过来：
+**默认对所有 App 隐藏，只有名单里的包能看到 root**。入口是 fork C++ deny 层
+`native/src/core/deny/utils.cpp` 的 `is_deny_target()`——两条 unmount 路径都汇聚到它：
+
+| 路径 | 触发 |
+| --- | --- |
+| `logcat.cpp` 的 `am_proc_start` 事件 | 每个新 App 进程启动时 fork，setns 进它的 mnt ns 调 `revert_unmount()` |
+| Zygisk `get_process_info()` → `update_deny_flags()` | 置 `ProcessOnDenyList`/`DenyListEnforced`，`zygisk_should_load_module()` 据此不加载模块 |
+
+白名单模式在 `is_deny_target()` 开头反转判定：uid 的 app_id < 10000（root / shell / 系统 uid）
+恒返回 false，普通 App 返回 `!whitelist_contains(uid)`。`update_deny_flags()` 同时置
+`DenyListEnforced`，保证两条路径都生效。名单存在 `allowlist(package_name)` 表，
+由 `magisk --denylist whitelist ...` 经原生 socket CLI 管理（Rust 只做参数透传，不改动）。
+
+实现中修了两个原有问题：① whitelist 引擎打开时不依赖 `denylist=1`，自身启动 logcat 线程；
+② `logcat.cpp` 对 isolated service（UID 90000）原本因父进程不在 `zygote_map` 而跳过，
+现补上 `app_zygote` 的 mnt ns 作为参照。启用时杀掉 usap/app_zygote，让隐藏对已缓存进程立即生效。
+
+**局限**：只隐藏「可见性」类特征。SELinux neverallow 规则、常驻进程自身的 maps、
+root 目录全局存在这三类是硬伤，白名单解决不了（见 TROUBLESHOOTING.md）。
+
 ## 5. App 侧
 
 - **运行环境检查**：上游要求 `/data/adb/magisk` 那套文件齐全，本机凑不齐，所以 fork 在

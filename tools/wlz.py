@@ -23,6 +23,9 @@ Commands:
     python wlz.py xposed                           add Vector Xposed (layer 3)
     python wlz.py status                           report every layer
     python wlz.py su [-c] <command>                run a command as root
+    python wlz.py whitelist [on|off|add PKG|rm PKG|ls|status]
+                                                   Shamiko-style hide: root visible
+                                                   only to allowlisted packages
 
 Environment:
     ADB            path to adb (default: $ANDROID_HOME/platform-tools, then PATH)
@@ -482,6 +485,39 @@ def cmd_status(args):
     return 0 if report(status_checks()) else 1
 
 
+def cmd_whitelist(args):
+    """Manage Shamiko-style whitelist mode through magiskd's deny CLI."""
+    mg = IMAGE + "/magisk"
+    action = getattr(args, "wl_action", None) or "status"
+    pkg = getattr(args, "wl_pkg", None)
+
+    # The manager is always allowed (enforced by the daemon); keep the CLI
+    # UX honest by reporting that too.
+    mapping = {
+        "on": "whitelist enable",
+        "off": "whitelist disable",
+        "status": "whitelist status",
+        "ls": "whitelist ls",
+        "add": "whitelist add %s" % pkg,
+        "rm": "whitelist rm %s" % pkg,
+    }
+    if action in ("add", "rm") and not pkg:
+        print("[-] whitelist %s needs a package name" % action)
+        return 1
+    cmd = mapping[action]
+    out = relay("MAGISKTMP=%s %s --denylist %s 2>&1" % (IMAGE, mg, cmd))
+    for line in out.splitlines():
+        if line.strip():
+            print("  " + line.strip())
+    if action in ("add", "rm"):
+        return 0 if "error" not in out.lower() else 1
+    if action == "status":
+        # The CLI prints "Denylist is enforced" on stderr when whitelist mode
+        # is active (and exits 0); relay() folds stderr into its output.
+        return 0 if "enforced" in out.lower() else 1
+    return 0
+
+
 def cmd_su(args):
     parts = args.command or ["id"]
     if parts[:1] == ["-c"]:
@@ -688,6 +724,15 @@ def main():
     sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     sub.add_parser("su").set_defaults(fn=cmd_su)
+    w = sub.add_parser("whitelist", help="Shamiko-style hide (whitelist mode)")
+    w.add_argument(
+        "wl_action",
+        nargs="?",
+        default="status",
+        choices=["on", "off", "add", "rm", "ls", "status"],
+    )
+    w.add_argument("wl_pkg", nargs="?", default=None)
+    w.set_defaults(fn=cmd_whitelist)
 
     argv = sys.argv[1:]
     if argv[:1] == ["su"]:
