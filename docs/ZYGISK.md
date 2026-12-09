@@ -72,11 +72,23 @@ App 不再有任何「临时 root 扩展」操作：`wlz.py root` 已自动重�
 不随 Android runtime 重启而消失；若 ZN 模块已禁用但 daemon 还活着，它的 monitor 会继续给每个新 zygote
 注入 libzygisk，导致「模块关了却仍注入」。软重启后要恢复模块，重跑 `root`。
 
-## ZN 管理器（WebUI）在 Magisk 上的限制
+## ZN 管理器（WebUI）在 Magisk 上：用 `zn_webui` 模块
 
-ZN 官方 zip 带 `webroot/`（当 KSU / APatch 模块用时，管理器提供 WebUI），页面通过 `ksu.exec` 这个
+ZN 官方 zip 带 `webroot/`（当 KSU / APatch 模块用时提供 WebUI），页面通过 `ksu.exec` 这个
 **WebView 注入的 JS bridge** 执行 `zygiskd` 命令（读状态、生成 bugreport）。Magisk App 没有模块 WebView、
-也不注入该 bridge；它的模块「操作」按钮只是把 `action.sh` 的终端输出显示出来。所以 ZN 的 WebUI 无法在
-Magisk 上原样工作。若要补，需要：①借 MMRL 等带 KSU 兼容 bridge 的第三方管理器；或 ②`action.sh` 起本地
-httpd serve `webroot/`，把 JS 的 `ksu.exec` 适配成 `fetch` 到本地白名单执行端点；或 ③本 App 内嵌 WebView
-自注入兼容层。三条都要改 ZN 页面/模块文件，当前 fork 未做，状态查看走 `zygiskd status` / `wlz.py status`。
+也不注入该 bridge——所以官方 WebUI 在 Magisk 上原样不可用（MMRL + WebUI X 也会崩在 MMRL 自己的
+Compose 状态 bug 上，与 ZN 无关）。
+
+配套的 **`zn_webui` Magisk 模块**（源码 `magisk/zn-webui/`，发布包 `out/zn_webui-1.0.zip`）解决了这个问题：
+
+- 在 Magisk App 里刷入该模块并启用，重启后自动生效；浏览器打开 **http://127.0.0.1:18080/** 即是完整的
+  ZN 管理器（版本 / Kernel / SDK / ABI / Zygote 注入状态 / 模块列表 / 设置 / 导出 Bugreport 全部可用）。
+- 原理：`service.sh` 把官方 ZN 的 `webroot/` 复制到模块私有目录（**官方模块文件一字不改**，跟随官方版本
+  升级），给 JS 前置一段 shim，把 `ksu.exec(cmd, opts, cb)` 适配成 `fetch('/cgi-bin/exec.sh', cmd)`；
+  本地 httpd（busybox，`127.0.0.1:18080`）的 CGI 端点以 root 执行并回传 `{errno,stdout,stderr}`（base64）。
+- **安全**：CGI 是严格白名单，只接受 WebUI 实际发的那十几条 `zygiskd status` / denylist / klog /
+  module.prop / 导出 bugreport 等固定命令；任意命令（`id`、`rm`、追加 `;` 的第二条命令）全部拒绝。
+  端口只绑回环，局域网 / 公网访问不到。
+- 卸载模块即停止 httpd 并清理私有 webroot；官方 ZN 模块不受影响。
+
+没有该模块时，状态查看仍走 `zygiskd status` / `wlz.py status`。

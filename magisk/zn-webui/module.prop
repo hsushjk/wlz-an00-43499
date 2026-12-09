@@ -1,0 +1,6 @@
+id=zn_webui
+name=ZN WebUI for Magisk
+version=1.0
+versionCode=1
+author=hsushjk
+description=用浏览器访问 Zygisk Next 管理器（http://127.0.0.1:18080/），无需 KSU bridge；自动跟随官方 ZN webroot 版本。

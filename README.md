@@ -14,6 +14,12 @@ Zygisk / Xposed 现在由**用户自己刷官方 zip**：在 Magisk App 的模�
 [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 和 [Vector](https://github.com/JingMatrix/Vector/releases)，
 并在模块页启用它们（安装/启用/移除都是标准 Magisk 操作，不再有内置模块）。两层都实测兼容官方包。
 
+想在浏览器里管理 ZN（状态、排除列表、设置、导出 Bugreport）？再从
+[Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 刷入 `zn_webui-1.0.zip`
+（源码 [`magisk/zn-webui/`](magisk/zn-webui/)），重启后打开 **http://127.0.0.1:18080/**。
+它给官方 ZN 的 WebUI 补了 `ksu.exec` 兼容层，不改官方模块文件，CGI 是严格命令白名单。
+本地构建见 [`magisk/build.py`](magisk/build.py)。详见 [docs/ZYGISK.md](docs/ZYGISK.md)。
+
 ```powershell
 python tools\wlz.py root      # 一条命令：root + 自动重载所有已启用模块（约 60 秒）
 python tools\wlz.py status    # 检查状态
