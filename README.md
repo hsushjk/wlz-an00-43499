@@ -139,17 +139,20 @@ uid 5525）不再豁免，重启其进程后挂载视图会被清空（真机 29
 
 - 版本号与上游一致（`31.1`，versionCode `31100`），`magisk -v` → `31.1:MAGISK:R`。
 - 主页只显示当前已安装版本，状态区是 SELinux / Zygisk / Xposed 三格（不再显示 Ramdisk）；没有「重新安装 / 更新」按钮，避免误触。
-- 顶栏只剩电源菜单；菜单里的**软重启**会先弹确认框，执行 `stop; sleep 2; start` 重启全部用户态
-  （EMUI 会静默忽略 `reboot userspace`）。root 与 Zygisk 保留，Xposed 需要重跑 `wlz.py xposed`。
-- 设置页：`临时 root 扩展`（启动 Zygisk / 启动 Zygisk+Xposed / 停止）→ 主题语言 →
+- 顶栏只剩电源菜单（重启/软重启/Recovery/Bootloader/Download/EDL）；菜单里的**软重启**会先弹确认框，
+  执行 `stop; sleep 2; start` 重启全部用户态（EMUI 会静默忽略 `reboot userspace`）。root 与 Zygisk 保留，
+  Xposed 需要重跑 `wlz.py xposed`。**已移除「安全模式」菜单项**：native 侧 (`bootstages.rs`) 在本机刻意
+  忽略 bootloop 计数（`let safe_mode = key_combo;`），且临时 root 没有 boot-complete 阶段去重置它，
+  计数器每次重启 magiskd 都 +1，导致该菜单项随机自动打勾；模块启用/禁用现在统一在模块页管理。
+- 设置页：`临时 root 扩展`（加载模块 / 启动 Zygisk / 启动 Zygisk+Xposed / 停止）→ 主题语言 →
   Magisk → 超级用户 → 故障排查；原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
   白名单开关/入口已从设置页移除，统一由底部「访问权限」tab 管理；超级用户的身份验证、多用户模式、
   挂载命名空间模式三个设置项也已移除（授权只由访问权限列表决定，后两项在本机单用户架构下无意义）。
 - 主页底部：仓库 → 关于上游 → 支持上游。
 - 模块列表按 `zn-daemon` 是否在跑判断 Zygisk 是否可用，使用 Zygisk Next 时不会误报「暂停加载」。
-- 原来的 **挂载模块** 按钮已删除：本机的 Zygisk Next / Vector 模块没有 `system/` 覆盖目录，守护进程
-  直接从 `/data/adb/modules` 运行，没有可 magic-mount 的内容；该按钮只会重启 magiskd 并短暂中断 root，
-  还会误报「已重新挂载」。需要新增模块时直接调用 `wlz.py root` 重新部署即可。
+- **加载模块**：临时 root 之后新装的模块（例如带 `system/` 覆盖目录的）要重启 magiskd 重跑
+  post-fs-data 才会 magic-mount；点此按钮即执行，用 `pidof` 精确杀守护进程并轮询确认它回来，
+  期间 root 会短暂中断。**不会**改动任何模块的 disable 标记——模块是否启用由模块页决定。
 - 设置 → 故障排查 →「root 后崩溃信息收集」：打包 pstore / dmesg / logcat / magisk.db 到
   `/sdcard/Download/magisk-trap-<时间戳>.zip`。
 
