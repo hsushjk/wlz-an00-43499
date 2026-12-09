@@ -21,6 +21,8 @@ Commands:
     python wlz.py root [--mode standard|disable]   bring up root (layer 1)
     python wlz.py zygisk                           add Zygisk Next (layer 2)
     python wlz.py xposed                           add Vector Xposed (layer 3)
+    python wlz.py stop                             tear down Zygisk / Xposed
+    python wlz.py layers [status|on|off]           inspect/switch the built-in ZN/Vector layers
     python wlz.py status                           report every layer
     python wlz.py su [-c] <command>                run a command as root
     python wlz.py whitelist [on|off|add PKG [PROC]|rm PKG [PROC]|
@@ -444,6 +446,12 @@ def cmd_root(args):
             mode = "standard"
     if mode == "disable":
         disable_all_modules()
+    else:
+        # A plain `root` must not drag in the built-in ZN / Vector layers: their
+        # post-fs-data.sh would start zn-daemon while magiskd boots. Do this
+        # before deploy_daemon so its post-fs-data sees the disable markers.
+        # `zygisk` / `xposed` clear them again on demand.
+        reset_layer_modules()
     if not deploy_daemon(args.binary):
         return 1
     publish_hint()
@@ -638,6 +646,55 @@ def wait_injected(timeout=30):
     return injected
 
 
+def layer_state():
+    """Read the on/off state of the two built-in layers (the modified ZN / Vector).
+
+    These are device-specific builds shipped with the fork and deliberately
+    hidden from the modules screen, so their state is reported here instead of
+    in a normal module row.
+    """
+    vec = MODULES + "/zygisk_vector"
+    zn_dis = relay("test -f %s/disable && echo yes || echo no" % ZN).strip() == "yes"
+    vec_dis = relay("test -f %s/disable && echo yes || echo no" % vec).strip() == "yes"
+    return zn_dis, vec_dis
+
+
+def reset_layer_modules():
+    """Disable both built-in layers and stop their daemons.
+
+    A plain `root` must leave the layers OFF. Otherwise magiskd's post-fs-data
+    executes zygisksu's script, which starts zn-daemon, so a "root only" run
+    still reports `zygisk (zn-daemon) [ok]` and may inject Zygisk into zygote.
+    Do this BEFORE starting magiskd so its post-fs-data sees the markers.
+    """
+    vec = MODULES + "/zygisk_vector"
+    relay(
+        "touch %s/disable %s/disable; "
+        "kill -9 $(pidof vectord) 2>/dev/null; killall -9 zn-daemon 2>/dev/null"
+        % (ZN, vec)
+    )
+    print("[*] built-in layers set to off (use `zygisk`/`xposed` to enable)")
+
+
+def cmd_layers(args):
+    """Inspect or switch the two built-in layers without starting daemons."""
+    action = getattr(args, "layers_action", None) or "status"
+    vec = MODULES + "/zygisk_vector"
+    if action == "off":
+        reset_layer_modules()
+    elif action == "on":
+        relay("rm -f %s/disable %s/disable" % (ZN, vec))
+        print("[*] layer markers cleared; run `zygisk`/`xposed` to start them now")
+    zn_dis, vec_dis = layer_state()
+    zn_daemon = sh("pidof zn-daemon").strip()
+    vectord = sh("pidof vectord").strip()
+    print("  Zygisk Next : %-9s daemon=%s" % (
+        "disabled" if zn_dis else "enabled", zn_daemon or "off"))
+    print("  Vector      : %-9s daemon=%s" % (
+        "disabled" if vec_dis else "enabled", vectord or "off"))
+    return 0
+
+
 def cmd_stop(args):
     """Turn off Zygisk / Vector and clear their runtime traces.
 
@@ -749,6 +806,12 @@ def main():
     sub.add_parser("xposed").set_defaults(fn=cmd_xposed)
     sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)
+    l = sub.add_parser("layers", help="inspect/switch the built-in ZN / Vector layers")
+    l.add_argument(
+        "layers_action", nargs="?", default="status",
+        choices=["status", "on", "off"],
+    )
+    l.set_defaults(fn=cmd_layers)
     sub.add_parser("su").set_defaults(fn=cmd_su)
     w = sub.add_parser("whitelist", help="Shamiko-style hide (whitelist mode)")
     w.add_argument(
