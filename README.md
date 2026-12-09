@@ -8,7 +8,11 @@
 
 ## 快速开始
 
-准备：手机已开 USB 调试；安装配套的 Magisk App（[Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 里的 `magisk-hw-43499-31.1.apk`，或自己构建）
+准备：手机已开 USB 调试；安装配套的 Magisk App（[Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 里的 `magisk-hw-43499-31.1.apk`，或自己构建）。
+
+Zygisk / Xposed 现在由**用户自己刷官方 zip**：在 Magisk App 的模块页安装
+[Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 和 [Vector](https://github.com/JingMatrix/Vector/releases)，
+并在模块页启用它们（安装/启用/移除都是标准 Magisk 操作，不再有内置模块）。两层都实测兼容官方包。
 
 ```powershell
 python tools\wlz.py root      # 第 1 层：root（约 30 秒）
@@ -16,13 +20,16 @@ python tools\wlz.py status    # 逐层检查状态
 python tools\wlz.py su -c id  # 以 root 执行命令
 ```
 
-能跑通上面三条，root 就绪。Zygisk / Xposed 是可选的两层，按需：
+能跑通上面三条，root 就绪。装好并启用官方模块后，Zygisk / Xposed 按需启动：
 
 ```powershell
-python tools\wlz.py zygisk    # 第 2 层：Zygisk Next（会重启一次 zygote）
-python tools\wlz.py xposed    # 第 3 层：Vector Xposed 框架（会再重启一次 zygote）
-python tools\wlz.py stop      # 关掉上面两层，回到纯 root 状态（痕迹最小）
+python tools\wlz.py zygisk    # 第 2 层：启动 Zygisk Next（会重启一次 zygote）
+python tools\wlz.py xposed    # 第 3 层：启动 Vector Xposed 框架（会再重启一次 zygote）
+python tools\wlz.py stop      # 关掉上面两层，回到纯 root 状态（不改模块的启用状态）
 ```
+
+> 注意：临时 root 环境没有开机脚本阶段，所以每次 reboot 或 `root` 之后，即使模块已启用，也要再跑一次
+> `zygisk` / `xposed`（或在 App「临时 root 扩展」里点对应按钮）来把守护进程拉起来。
 
 ## 能力
 
@@ -62,11 +69,11 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 
 | 命令 | 说明 |
 | --- | --- |
-| `root [--mode standard\|disable]` | 等开机完成 → 缺 relay 就跑漏洞 → 选模块处理方式 → 部署并重启 magiskd → 发布 `/dev/dtag` 提示 → 授权 App 与 shell → 盖 `/vendor/bin` → 打印状态。**standard 模式会先关掉两个内置层模块**（`zygisksu`/`zygisk_vector`），保证「仅 root」不自动拉起 zn-daemon；用 `zygisk`/`xposed` 再按需开启 |
-| `zygisk` | 删 `zygisksu/disable`、重起 `zn-daemon`、跑 `zygiskd service-stage` 起 monitor、`ctl.restart zygote`，校验 zygote maps 里的 `libzygisk` |
-| `xposed` | 第 2 层之上先起 `vectord`，再重启 zygote，用 `cli status --json` 校验系统桥 |
-| `stop` | 杀 `vectord`/`zn-daemon`、`resetprop -d dalvik.vm.dex2oat-flags`、给两层模块打 `disable`，回到纯 root |
-| `layers [status\|on\|off]` | 查看/切换两个内置层模块的开关（不启动守护进程）。`off` 清标记并杀 daemon，`on` 只清 disable 标记（要真正启动再跑 `zygisk`/`xposed`）。这两个是设备专用修改版模块，故意不在 App 模块页显示 |
+| `root [--mode standard\|disable]` | 等开机完成 → 缺 relay 就跑漏洞 → 选模块处理方式 → 部署并重启 magiskd → 发布 `/dev/dtag` 提示 → 授权 App 与 shell → 盖 `/vendor/bin` → 打印状态。standard 模式不动模块的启用状态；只有选 `disable` 才给所有模块打 `.disable`（防崩兜底） |
+| `zygisk` | 确认 ZN 模块已装且启用 → 重起 `zn-daemon`、跑 `zygiskd service-stage` 起 monitor、`ctl.restart zygote`，校验 zygote maps 里的 `libzygisk` |
+| `xposed` | 第 2 层之上先起 `vectord`（PATH 带 Magisk busybox，官方 service.sh 无需改动），再重启 zygote，用 `cli status --json` 校验系统桥 |
+| `stop` | 杀 `vectord`/`zn-daemon`、`resetprop -d dalvik.vm.dex2oat-flags`，回到纯 root；**不改模块的启用状态** |
+| `layers` | 只读报告 ZN / Vector 的安装、启用、守护状态。模块的安装/开关都在 Magisk App 的模块页自己做 |
 | `status` | 依次检查 relay / magiskd / su / Magisk App / zn-daemon / 注入 / vectord / 系统桥 |
 | `su [-c] <命令>` | 通过 `su` 执行；`-c` 可省略 |
 | `whitelist [on\|off\|add PKG\|rm PKG\|ls\|status]` | Shamiko 式隐藏：默认对所有 App 藏 root，只有白名单里的包能看到（见下） |
@@ -145,14 +152,16 @@ uid 5525）不再豁免，重启其进程后挂载视图会被清空（真机 29
   Xposed 需要重跑 `wlz.py xposed`。**已移除「安全模式」菜单项**：native 侧 (`bootstages.rs`) 在本机刻意
   忽略 bootloop 计数（`let safe_mode = key_combo;`），且临时 root 没有 boot-complete 阶段去重置它，
   计数器每次重启 magiskd 都 +1，导致该菜单项随机自动打勾；模块启用/禁用现在统一在模块页管理。
-- 设置页：`临时 root 扩展` 顶部会显示两个内置层模块的开关状态（`Zygisk Next：开/关 · Vector：开/关`），
+- 设置页：`临时 root 扩展` 顶部显示两个层模块的开关状态（`Zygisk Next：开/关 · Vector：开/关`），
   下面是 加载模块 / 启动 Zygisk / 启动 Zygisk+Xposed / 停止 四个操作；→ 主题语言 → Magisk → 超级用户 →
   故障排查。原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
   白名单开关/入口已从设置页移除，统一由底部「访问权限」tab 管理；超级用户的身份验证、多用户模式、
   挂载命名空间模式三个设置项也已移除（授权只由访问权限列表决定，后两项在本机单用户架构下无意义）。
-- `zygisksu` / `zygisk_vector` 是设备专用**修改版**模块（官方原版在此机不兼容），故意不在 App 模块页显示，
-  以免被误刷成原版；它们由「临时 root 扩展」按钮或 `wlz.py layers/zygisk/xposed` 管理开关。`root` 默认关闭它们，
-  需要时再开启。
+- **Zygisk Next / Vector 由用户自己刷官方 zip 安装**，不再预置、不再隐藏：模块页能正常看到它们并开关/移除。
+  实测官方 ZN 1.5.3、Vector 2.2 均兼容；唯一的坑是官方 Vector 的 `service.sh` 用了
+  `unshare --propagation`（本机 toybox 不支持），但 Magisk 自带 busybox 支持——启动脚本把 busybox 目录加进
+  PATH 即可，模块文件一字不改。App 和 `wlz.py` 的启动按钮都已按此处理。APK 因此不再内嵌两个模块包（体积从
+  约 38.6 MB 降到约 30.3 MB）。
 - 主页底部：仓库 → 关于上游 → 支持上游。
 - 模块列表按 `zn-daemon` 是否在跑判断 Zygisk 是否可用，使用 Zygisk Next 时不会误报「暂停加载」。
 - **加载模块**：临时 root 之后新装的模块（例如带 `system/` 覆盖目录的）要重启 magiskd 重跑

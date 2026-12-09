@@ -21,21 +21,21 @@
   `MODDIR=... sh post-fs-data.sh`，与开机路径一致（App 内嵌脚本 2026-12-05 已按此修正并实测）。
 - **只有新拉起的 zygote 会注入**：`ctl.restart zygote` / `stop; start` 都可以；`zygote_secondary`
   单独重启不会。
-- **`disable` 标记**：ZN 认为「Magisk 内置 Zygisk 开着」时会写 `/data/adb/modules/zygisksu/disable`，
-  此时再怎么重启 zygote 都不注入。这是另一类假故障：`znctl status` 看着正常、`dump-zn` 显示
-  `Injected Processes: 0`、zygote maps 里永远没有 `libzygisk`。
+- **模块是否在模块页启用**：`zygisksu` / `zygisk_vector` 现在是用户在 Magisk App 里自刷官方 zip 安装的
+  普通模块。如果模块被禁用（有 `/data/adb/modules/zygisksu/disable`），`zygisk` 会直接提示去 App 里启用，
+  不会替你改状态。禁用时 zygote maps 里永远没有 `libzygisk`，`znctl status` 可能看着正常——这是假故障。
 
 ### 正确配方（`wlz.py zygisk` 与 App 的启动按钮做的事）
 
 ```sh
-rm -f /data/adb/modules/zygisksu/disable
+# 前提：ZN 模块已在 Magisk App 里刷入并启用（不再由脚本安装/清 disable）
 killall -9 zn-daemon
 MODDIR=/data/adb/modules/zygisksu sh /data/adb/modules/zygisksu/post-fs-data.sh   # daemon（不要带 ZYGISK_ENABLED/KLOG_ENABLED/MAGISKTMP）
 nohup setsid /data/adb/modules/zygisksu/bin/zygiskd service-stage &              # monitor（放后台）
 setprop ctl.restart zygote
 ```
 
-顺序不能乱：先清标记，再起 **daemon**，再起 **monitor**，最后才重启 zygote；顺序错或漏掉
+顺序不能乱：先起 **daemon**，再起 **monitor**，最后才重启 zygote；顺序错或漏掉
 monitor 都会得到 `inject_state:4` 且不注入。
 
 ### 判定标准（三条同时满足）
@@ -55,13 +55,19 @@ monitor 都会得到 `inject_state:4` 且不注入。
 
 ## 叠加 Vector（Xposed）
 
-模块目录 `/data/adb/modules/zygisk_vector`（含 `zygisk/arm64-v8a.so`、`daemon.apk`、
-`manager.apk`、`service.sh`）。`service.sh` 用 `unshare -m` 起 `vectord` 并设 `LSPD_DIR`。
+模块目录 `/data/adb/modules/zygisk_vector`（用户从官方 zip 刷入，含 `zygisk/arm64-v8a.so`、
+`daemon.apk`、`manager.apk`、`service.sh`）。官方 `service.sh` 用
+`unshare --propagation slave -m` 起 `vectord` 并设 `LSPD_DIR`。
+
+**唯一的兼容点**：本机 `/system/bin/unshare`（toybox）不支持 `--propagation`，但 Magisk 自带 busybox
+的 `unshare` 支持。启动脚本把 `/data/local/mg7/.magisk/busybox` 加进 `PATH` 即可让官方脚本原样运行，
+**不需要改模块文件**。`wlz.py xposed` 和 App 的启动按钮都已按此处理。
 
 `wlz.py xposed` 的顺序：
 
 1. `zn_up()`（同上，保证 ZN 已就绪）；
-2. `kill -9 $(pidof vectord)`，然后 `cd / && sh /data/adb/modules/zygisk_vector/service.sh`
+2. `kill -9 $(pidof vectord)`，`PATH=/data/local/mg7/.magisk/busybox:$PATH`（见上），然后
+   `cd / && sh /data/adb/modules/zygisk_vector/service.sh`
    （**必须绝对路径**：脚本开头 `cd "${0%/*}"`，相对路径会失败）；
 3. `setprop ctl.restart zygote`：Zygisk 注入与 Vector 一起进入新的 zygote / system_server；
 4. 校验：`/data/adb/lspd/cli status --json` 返回 `"success": true`，logcat 出现
@@ -94,9 +100,12 @@ ZN 在 Magisk 上自动生成的**临时兼容模块**：把自身运行时的�
 
 | 行 | 等价操作 |
 | --- | --- |
+| 加载模块 | 重启 magiskd 重跑 post-fs-data（不动模块启用状态） |
 | 启动 Zygisk（Zygisk Next） | 上面的正确配方 |
-| 启动 Zygisk + Xposed 框架 | 配方 + `service.sh` + 再重启 zygote |
-| 停止 Zygisk / 框架 | 杀掉 `zn-daemon` 与 `vectord`，下次重启 zygote 生效 |
+| 启动 Zygisk + Xposed 框架 | 配方 + `service.sh`（带 busybox PATH）+ 再重启 zygote |
+| 停止 Zygisk / 框架 | 杀掉 `zn-daemon` 与 `vectord`，下次重启 zygote 生效；不改模块启用状态 |
+
+两个模块由用户在模块页刷官方 zip 安装/启用/移除，App 不再内置或隐藏它们。
 
 执行是脱离 App 的（reboot 会把 App 自己杀掉），日志在 `/data/local/tmp/hw_layers.log`。
 主页 Zygisk/Xposed 两格只是状态显示，不触发这些操作。

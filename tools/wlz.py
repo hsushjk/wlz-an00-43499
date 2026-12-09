@@ -22,7 +22,7 @@ Commands:
     python wlz.py zygisk                           add Zygisk Next (layer 2)
     python wlz.py xposed                           add Vector Xposed (layer 3)
     python wlz.py stop                             tear down Zygisk / Xposed
-    python wlz.py layers [status|on|off]           inspect/switch the built-in ZN/Vector layers
+    python wlz.py layers                          report ZN / Vector install + daemon state
     python wlz.py status                           report every layer
     python wlz.py su [-c] <command>                run a command as root
     python wlz.py whitelist [on|off|add PKG [PROC]|rm PKG [PROC]|
@@ -156,6 +156,11 @@ def relay(command, timeout=180):
 
 def relay_ready():
     return relay("id -u").endswith("0")
+
+
+def relay_test(expr):
+    """True when a remote `test <expr>` succeeds (test prints nothing itself)."""
+    return relay("test %s && echo y || echo n" % expr).strip() == "y"
 
 
 def app_uid():
@@ -446,12 +451,10 @@ def cmd_root(args):
             mode = "standard"
     if mode == "disable":
         disable_all_modules()
-    else:
-        # A plain `root` must not drag in the built-in ZN / Vector layers: their
-        # post-fs-data.sh would start zn-daemon while magiskd boots. Do this
-        # before deploy_daemon so its post-fs-data sees the disable markers.
-        # `zygisk` / `xposed` clear them again on demand.
-        reset_layer_modules()
+    # The ZN / Vector modules are now installed and enabled by the user via the
+    # Magisk app (stock zips). `root` no longer touches their disable markers:
+    # if the user enabled them, magiskd's post-fs-data starts zn-daemon normally,
+    # which is exactly how a real Magisk boot behaves.
     if not deploy_daemon(args.binary):
         return 1
     publish_hint()
@@ -575,11 +578,19 @@ def zn_up():
     ``ctl.restart zygote`` is never injected.  Run both stages and verify the
     monitor before handing init a fresh zygote.
     """
+    if not relay_test("-x %s/bin/zygiskd" % ZN):
+        print("[-] Zygisk Next module not installed at %s" % ZN)
+        print("    Install the official Zygisk Next zip from the Magisk app first.")
+        return False
+    if relay_test("-f %s/disable" % ZN):
+        print("[-] Zygisk Next is disabled in the Magisk app")
+        print("    Enable the module there, then re-run `zygisk`.")
+        return False
     if relay("%s/bin/zygiskd status 2>/dev/null | grep -q 'inject_state:1'" % ZN):
         print("[*] zygote monitor already running")
         return True
     out = relay(
-        "rm -f %s/disable; killall -9 zn-daemon 2>/dev/null; sleep 1;"
+        "killall -9 zn-daemon 2>/dev/null; sleep 1;"
         " MODDIR=%s sh %s/post-fs-data.sh >/dev/null 2>&1; "
         # Poll instead of a fixed `sleep 2`: right after the exploit the system is
         # busy and zygiskd may not have forked yet, so the first `zygisk` run used
@@ -589,7 +600,7 @@ def zn_up():
         "i=0; while [ $i -lt 20 ]; do "
         "  %s/bin/zygiskd status 2>/dev/null | grep -q inject_state && break; "
         "  sleep 1; i=$((i+1)); "
-        "done; pidof zn-daemon" % (ZN, ZN, ZN, ZN)
+        "done; pidof zn-daemon" % (ZN, ZN, ZN)
     )
     if not out:
         print("[-] zn-daemon did not stay up")
@@ -646,52 +657,29 @@ def wait_injected(timeout=30):
     return injected
 
 
-def layer_state():
-    """Read the on/off state of the two built-in layers (the modified ZN / Vector).
-
-    These are device-specific builds shipped with the fork and deliberately
-    hidden from the modules screen, so their state is reported here instead of
-    in a normal module row.
-    """
-    vec = MODULES + "/zygisk_vector"
-    zn_dis = relay("test -f %s/disable && echo yes || echo no" % ZN).strip() == "yes"
-    vec_dis = relay("test -f %s/disable && echo yes || echo no" % vec).strip() == "yes"
-    return zn_dis, vec_dis
-
-
-def reset_layer_modules():
-    """Disable both built-in layers and stop their daemons.
-
-    A plain `root` must leave the layers OFF. Otherwise magiskd's post-fs-data
-    executes zygisksu's script, which starts zn-daemon, so a "root only" run
-    still reports `zygisk (zn-daemon) [ok]` and may inject Zygisk into zygote.
-    Do this BEFORE starting magiskd so its post-fs-data sees the markers.
-    """
-    vec = MODULES + "/zygisk_vector"
-    relay(
-        "touch %s/disable %s/disable; "
-        "kill -9 $(pidof vectord) 2>/dev/null; killall -9 zn-daemon 2>/dev/null"
-        % (ZN, vec)
-    )
-    print("[*] built-in layers set to off (use `zygisk`/`xposed` to enable)")
-
-
 def cmd_layers(args):
-    """Inspect or switch the two built-in layers without starting daemons."""
-    action = getattr(args, "layers_action", None) or "status"
+    """Read-only diagnosis of the Zygisk Next / Vector modules.
+
+    Both are now ordinary Magisk modules that the user installs and toggles in
+    the Magisk app, so this command only reports installation / enable / daemon
+    state. Use the app to install or enable them.
+    """
     vec = MODULES + "/zygisk_vector"
-    if action == "off":
-        reset_layer_modules()
-    elif action == "on":
-        relay("rm -f %s/disable %s/disable" % (ZN, vec))
-        print("[*] layer markers cleared; run `zygisk`/`xposed` to start them now")
-    zn_dis, vec_dis = layer_state()
-    zn_daemon = sh("pidof zn-daemon").strip()
-    vectord = sh("pidof vectord").strip()
-    print("  Zygisk Next : %-9s daemon=%s" % (
-        "disabled" if zn_dis else "enabled", zn_daemon or "off"))
-    print("  Vector      : %-9s daemon=%s" % (
-        "disabled" if vec_dis else "enabled", vectord or "off"))
+    for name, path, daemon_name in (
+        ("Zygisk Next", ZN, "zn-daemon"),
+        ("Vector", vec, "vectord"),
+    ):
+        state = relay(
+            "[ -f %s/module.prop ] || { echo MISSING; exit 0; }; "
+            "[ -f %s/disable ] && echo DISABLED || echo ENABLED"
+            % (path, path)
+        ).strip()
+        if state == "MISSING" or not state:
+            print("  %-11s : not installed (flash the official zip in the Magisk app)" % name)
+            continue
+        daemon = sh("pidof %s" % daemon_name).strip()
+        print("  %-11s : %-8s daemon=%s" % (
+            name, state.lower(), daemon or "off"))
     return 0
 
 
@@ -707,13 +695,12 @@ def cmd_stop(args):
         return 1
     relay("kill -9 $(pidof vectord) 2>/dev/null; killall -9 zn-daemon 2>/dev/null")
     resetprop = "/vendor/bin/resetprop"
-    if not relay("test -x %s" % resetprop):
+    if not relay_test("-x %s" % resetprop):
         resetprop = "/data/local/mg7/resetprop"
     relay("%s -d dalvik.vm.dex2oat-flags 2>/dev/null" % resetprop)
-    relay("touch %s/zygisksu/disable %s/zygisk_vector/disable 2>/dev/null"
-          % (MODULES, MODULES))
     flags = relay("getprop dalvik.vm.dex2oat-flags").strip()
-    print("[+] layers stopped; dex2oat flags now: %s" % (flags or "(stock)"))
+    print("[+] layer daemons stopped; dex2oat flags now: %s" % (flags or "(stock)"))
+    print("[*] modules stay as you set them in the Magisk app (enable/disable there)")
     print("[*] su, Magisk mounts and root sepolicy remain (part of the root itself)")
     return 0
 
@@ -746,18 +733,25 @@ def cmd_xposed(args):
     """
     if not relay_ready() and not start_exploit():
         return 1
-    if not relay("ls -d %s/zygisk_vector 2>/dev/null" % MODULES):
-        print("[-] Vector module is not installed under %s" % MODULES)
+    VEC = MODULES + "/zygisk_vector"
+    if not relay_test("-x %s/service.sh" % VEC):
+        print("[-] Vector module is not installed at %s" % VEC)
+        print("    Install the official Vector zip from the Magisk app first.")
         return 1
-    # A previous `stop` or `root --mode disable` leaves the module's disable
-    # flag behind; ZN skips disabled modules (modules64:0), so the Vector
-    # zygisk .so is never loaded and the manager stays "not activated".
-    relay("rm -f %s/zygisk_vector/disable" % MODULES)
+    if relay_test("-f %s/disable" % VEC):
+        print("[-] Vector is disabled in the Magisk app")
+        print("    Enable the module there, then re-run `xposed`.")
+        return 1
     if not zn_up():
         return 1
+    # The official Vector service.sh uses `unshare --propagation slave -m`, which
+    # only Magisk's busybox supports (stock toybox unshare rejects --propagation).
+    # Put the busybox applet dir on PATH exactly like a real Magisk boot does, so
+    # the unmodified official scripts work without patching any module file.
     vec = relay(
         "kill -9 $(pidof vectord) 2>/dev/null; sleep 1;"
-        " cd / && sh %s/zygisk_vector/service.sh; sleep 6; pidof vectord" % MODULES
+        " PATH=%s/.magisk/busybox:$PATH; export PATH; "
+        " cd / && sh %s/service.sh; sleep 8; pidof vectord" % (IMAGE, VEC)
     )
     if not vec:
         print("[-] vector daemon did not start")
@@ -806,12 +800,7 @@ def main():
     sub.add_parser("xposed").set_defaults(fn=cmd_xposed)
     sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)
-    l = sub.add_parser("layers", help="inspect/switch the built-in ZN / Vector layers")
-    l.add_argument(
-        "layers_action", nargs="?", default="status",
-        choices=["status", "on", "off"],
-    )
-    l.set_defaults(fn=cmd_layers)
+    sub.add_parser("layers", help="report ZN / Vector install and daemon state").set_defaults(fn=cmd_layers)
     sub.add_parser("su").set_defaults(fn=cmd_su)
     w = sub.add_parser("whitelist", help="Shamiko-style hide (whitelist mode)")
     w.add_argument(
