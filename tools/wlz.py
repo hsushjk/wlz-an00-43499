@@ -572,8 +572,16 @@ def zn_up():
         return True
     out = relay(
         "rm -f %s/disable; killall -9 zn-daemon 2>/dev/null; sleep 1;"
-        " MODDIR=%s sh %s/post-fs-data.sh >/dev/null 2>&1; sleep 2;"
-        " pidof zn-daemon" % (ZN, ZN, ZN)
+        " MODDIR=%s sh %s/post-fs-data.sh >/dev/null 2>&1; "
+        # Poll instead of a fixed `sleep 2`: right after the exploit the system is
+        # busy and zygiskd may not have forked yet, so the first `zygisk` run used
+        # to fail with "did not stay up" while the second (warm) run succeeded.
+        # `zygiskd status` only answers once the daemon's socket is live, so it is
+        # a reliable readiness probe (and ignores zombies left by kill -9).
+        "i=0; while [ $i -lt 20 ]; do "
+        "  %s/bin/zygiskd status 2>/dev/null | grep -q inject_state && break; "
+        "  sleep 1; i=$((i+1)); "
+        "done; pidof zn-daemon" % (ZN, ZN, ZN, ZN)
     )
     if not out:
         print("[-] zn-daemon did not stay up")
