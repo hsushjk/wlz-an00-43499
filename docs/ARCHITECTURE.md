@@ -23,8 +23,9 @@ root 在用户态完成、没有 magiskinit。
 │                  ├─ /data/adb/modules     (模块)                    │
 │                  └─ Magisk App            (com.hw.m43499)    │
 │                                                                     │
-│  layer 2: zn-daemon ──▶ 新 zygote（maps 里有 libzygisk）             │
-│  layer 3: vectord   ──▶ system_server 里的 Vector 模块（GET_BINDER） │
+│  root 后自动重载所有已启用模块的 service.sh + 重启 zygote：          │
+│    zn-daemon ──▶ 新 zygote（maps 里有 libzygisk）                    │
+│    vectord   ──▶ system_server 里的 Vector 模块（GET_BINDER）        │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 

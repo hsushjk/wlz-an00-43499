@@ -15,33 +15,28 @@ Zygisk / Xposed 现在由**用户自己刷官方 zip**：在 Magisk App 的模�
 并在模块页启用它们（安装/启用/移除都是标准 Magisk 操作，不再有内置模块）。两层都实测兼容官方包。
 
 ```powershell
-python tools\wlz.py root      # 第 1 层：root（约 30 秒）
-python tools\wlz.py status    # 逐层检查状态
+python tools\wlz.py root      # 一条命令：root + 自动重载所有已启用模块（约 60 秒）
+python tools\wlz.py status    # 检查状态
 python tools\wlz.py su -c id  # 以 root 执行命令
+python tools\wlz.py stop      # 停掉模块守护进程，回到纯 root（不改模块启用状态）
 ```
 
-能跑通上面三条，root 就绪。装好并启用官方模块后，Zygisk / Xposed 按需启动：
+`root` 在链路就绪后会**自动重跑所有已启用模块的 `service.sh` 并重启一次 zygote**，所以只要模块在
+Magisk App 里是启用状态，ZN 注入和 Vector 系统桥都会自动生效——**不需要任何 zygisk/xposed 专属命令**。
+没有 `zygisk` / `xposed` 子命令了：这些模块的开与关完全在 App 的模块页管理。
 
-```powershell
-python tools\wlz.py zygisk    # 第 2 层：启动 Zygisk Next（会重启一次 zygote）
-python tools\wlz.py xposed    # 第 3 层：启动 Vector Xposed 框架（会再重启一次 zygote）
-python tools\wlz.py stop      # 关掉上面两层，回到纯 root 状态（不改模块的启用状态）
-```
-
-> 注意：临时 root 环境没有开机脚本阶段，所以每次 reboot 或 `root` 之后，即使模块已启用，也要再跑一次
-> `zygisk` / `xposed`（或在 App「临时 root 扩展」里点对应按钮）来把守护进程拉起来。
+唯一的主动兼容：如果检测到 Vector 已启用，`root` 会自动把 Magisk busybox 加进 PATH（官方 Vector 的
+`service.sh` 用了 `unshare --propagation`，toybox 不支持、busybox 支持），模块文件一字不改。
 
 ## 能力
 
-| 层 | 命令 | 装了什么 | 依赖 | 重启影响 |
-| --- | --- | --- | --- | --- |
-| root | `root` | relay + magiskd + `su` + `/vendor/bin` 影子 | 无 | 全部失效，需重跑 |
-| Zygisk | `zygisk` | Zygisk Next 的 `zn-daemon`，注入 zygote | 第 1 层 | zygote 重启后需重跑 |
-| Xposed | `xposed` | Vector 的 `vectord` + 系统桥 | 第 2 层 | 需再跑一次 `xposed` |
+| 命令 | 装了什么 | 重启影响 |
+| --- | --- | --- |
+| `root` | relay + magiskd + `su` + `/vendor/bin` 影子 + 自动重载已启用模块 | 全部失效，需重跑 |
+| `stop` | 停掉 `zn-daemon` / `vectord`，删 Vector 运行时 dex2oat 属性 | — |
 
-三层互相独立：只要 root 装模块跑脚本就只跑 `root`；要 Zygisk 模块（Shamiko 等）再跑 `zygisk`；
-要 Xposed 模块才需要 `xposed`。`stop` 会关掉后两层并清掉 Vector 运行时写的 dex2oat 属性，
-回到纯 root 状态——这是痕迹最小的形态；App 里对应的就是「停止 Zygisk / 框架」。
+启用哪些模块、模块本身做什么，全部由 Magisk App 的模块页决定。这个工具只负责把 pure Magisk 的
+临时 root 链路拉起来，然后按 Magisk 原生的方式（service 阶段 + zygote 重启）让已启用的模块生效。
 su 路径、模块挂载和 root sepolicy 属于 root 本身，无法在不牺牲 root 的前提下撤销，
 详见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) 的「环境检测」一节。
 
@@ -69,9 +64,7 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 
 | 命令 | 说明 |
 | --- | --- |
-| `root [--mode standard\|disable]` | 等开机完成 → 缺 relay 就跑漏洞 → 选模块处理方式 → 部署并重启 magiskd → 发布 `/dev/dtag` 提示 → 授权 App 与 shell → 盖 `/vendor/bin` → 打印状态。standard 模式不动模块的启用状态；只有选 `disable` 才给所有模块打 `.disable`（防崩兜底） |
-| `zygisk` | 确认 ZN 模块已装且启用 → 重起 `zn-daemon`、跑 `zygiskd service-stage` 起 monitor、`ctl.restart zygote`，校验 zygote maps 里的 `libzygisk` |
-| `xposed` | 第 2 层之上先起 `vectord`（PATH 带 Magisk busybox，官方 service.sh 无需改动），再重启 zygote，用 `cli status --json` 校验系统桥 |
+| `root [--mode standard\|disable]` | 等开机完成 → 缺 relay 就跑漏洞 → 选模块处理方式 → 部署并重启 magiskd → 发布 `/dev/dtag` 提示 → 授权 App 与 shell → 盖 `/vendor/bin` → **自动重载所有启用模块**（跑各自 `service.sh` + 重启 zygote，Vector 启用时加 busybox PATH）→ 打印状态。standard 不动模块启用状态；只有 `disable` 才给所有模块打 `.disable`（防崩兜底） |
 | `stop` | 杀 `vectord`/`zn-daemon`、`resetprop -d dalvik.vm.dex2oat-flags`，回到纯 root；**不改模块的启用状态** |
 | `layers` | 只读报告 ZN / Vector 的安装、启用、守护状态。模块的安装/开关都在 Magisk App 的模块页自己做 |
 | `status` | 依次检查 relay / magiskd / su / Magisk App / zn-daemon / 注入 / vectord / 系统桥 |
@@ -148,20 +141,18 @@ uid 5525）不再豁免，重启其进程后挂载视图会被清空（真机 29
 - 版本号与上游一致（`31.1`，versionCode `31100`），`magisk -v` → `31.1:MAGISK:R`。
 - 主页只显示当前已安装版本，状态区是 SELinux / Zygisk / Xposed 三格（不再显示 Ramdisk）；没有「重新安装 / 更新」按钮，避免误触。
 - 顶栏只剩电源菜单（重启/软重启/Recovery/Bootloader/Download/EDL）；菜单里的**软重启**会先弹确认框，
-  执行 `stop; sleep 2; start` 重启全部用户态（EMUI 会静默忽略 `reboot userspace`）。root 与 Zygisk 保留，
-  Xposed 需要重跑 `wlz.py xposed`。**已移除「安全模式」菜单项**：native 侧 (`bootstages.rs`) 在本机刻意
-  忽略 bootloop 计数（`let safe_mode = key_combo;`），且临时 root 没有 boot-complete 阶段去重置它，
-  计数器每次重启 magiskd 都 +1，导致该菜单项随机自动打勾；模块启用/禁用现在统一在模块页管理。
-- 设置页：`临时 root 扩展` 顶部显示两个层模块的开关状态（`Zygisk Next：开/关 · Vector：开/关`），
-  下面是 加载模块 / 启动 Zygisk / 启动 Zygisk+Xposed / 停止 四个操作；→ 主题语言 → Magisk → 超级用户 →
-  故障排查。原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
+  执行 `stop; sleep 2; start` 重启全部用户态（EMUI 会静默忽略 `reboot userspace`）。**已移除「安全模式」菜单项**：
+  native 侧 (`bootstages.rs`) 在本机刻意忽略 bootloop 计数（`let safe_mode = key_combo;`），且临时 root 没有
+  boot-complete 阶段去重置它，计数器每次重启 magiskd 都 +1，导致该菜单项随机自动打勾。
+- 设置页：`临时 root 扩展` 只剩「加载模块」一个操作；→ 主题语言 → Magisk → 超级用户 → 故障排查。
+  原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
   白名单开关/入口已从设置页移除，统一由底部「访问权限」tab 管理；超级用户的身份验证、多用户模式、
   挂载命名空间模式三个设置项也已移除（授权只由访问权限列表决定，后两项在本机单用户架构下无意义）。
 - **Zygisk Next / Vector 由用户自己刷官方 zip 安装**，不再预置、不再隐藏：模块页能正常看到它们并开关/移除。
   实测官方 ZN 1.5.3、Vector 2.2 均兼容；唯一的坑是官方 Vector 的 `service.sh` 用了
-  `unshare --propagation`（本机 toybox 不支持），但 Magisk 自带 busybox 支持——启动脚本把 busybox 目录加进
-  PATH 即可，模块文件一字不改。App 和 `wlz.py` 的启动按钮都已按此处理。APK 因此不再内嵌两个模块包（体积从
-  约 38.6 MB 降到约 30.3 MB）。
+  `unshare --propagation`（本机 toybox 不支持），但 Magisk 自带 busybox 支持——`wlz.py root` 检测到 Vector
+  启用时把 busybox 目录加进 PATH 即可，模块文件一字不改。App 和 `wlz.py` 都不再有 zygisk/xposed 专属按钮/命令：
+  root 后自动重载所有启用模块。APK 不再内嵌两个模块包（体积从约 38.6 MB 降到约 30.3 MB）。
 - 主页底部：仓库 → 关于上游 → 支持上游。
 - 模块列表按 `zn-daemon` 是否在跑判断 Zygisk 是否可用，使用 Zygisk Next 时不会误报「暂停加载」。
 - **加载模块**：临时 root 之后新装的模块（例如带 `system/` 覆盖目录的）要重启 magiskd 重跑

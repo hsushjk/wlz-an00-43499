@@ -10,17 +10,16 @@
 | `status` 里 magisk app 一直是 `[--]` | App 未安装或包名不符 | 从 GitHub Releases 下载安装 APK（`com.hw.m43499`）；确认 `pm list packages com.hw.m43499` |
 | App 显示「未安装 Magisk」但进程在跑 | libsu 缓存 / 版本读取失败 | 重开 App；仍不行则重装 App 后重跑 `root` |
 | 模块安装报 `Please install Magisk v20.4+!` | 缺 `/data/adb/magisk/util_functions.sh` | 重跑 `root`（`ensure_magisk_bin()` 会补）；或手动从 APK assets 复制 |
-| `zygisk` 后 zygote 里没有 `libzygisk` | `zygisksu/disable` 标记存在 / daemon 是旧的 / 没起 monitor（`inject_state:4`） | 按 [ZYGISK.md](ZYGISK.md) 的配方重来（含 `zygiskd service-stage`）；不要只重启 `zygote_secondary` |
-| `zygisk` 后框架很慢、黑屏、system_server 反复重启 | `/vendor/bin` 的 SELinux 标签回放失败 | 重跑 `root` 让 `relabel_vendor()` 重放；不要用空 tmpfs 手工盖 `/system` |
-| App 主页 Zygisk 显示「禁用」但模块能用 | App 判断 `pidof zn-daemon` 失败（域/路径） | `wlz.py status` 看 zn-daemon；重启 App；重跑 `zygisk` |
-| Vector 管理器一直「未激活」 | `vectord` 晚于 system_server 启动 | `wlz.py xposed`（顺序已保证）；或先起 `service.sh` 再 `ctl.restart zygote` |
-| `xposed` 报 `no zygote has the zygisk loader mapped` | 第 2 层没起来 | 先 `wlz.py zygisk`，成功后再 `xposed` |
+| `root` 后 zygote 里没有 `libzygisk` | ZN 模块被禁用 / 没有 monitor（`inject_state:4`） | 在模块页启用 ZN，重跑 `root`（会自动重载）；不要只重启 `zygote_secondary`，见 [ZYGISK.md](ZYGISK.md) |
+| `root` 后框架很慢、黑屏、system_server 反复重启 | `/vendor/bin` 的 SELinux 标签回放失败 | 重跑 `root` 让 `relabel_vendor()` 重放；不要用空 tmpfs 手工盖 `/system` |
+| App 主页 Zygisk 显示「禁用」但模块能用 | App 判断 `pidof zn-daemon` 失败（域/路径） | `wlz.py status` 看 zn-daemon；重启 App；重跑 `root` |
+| Vector 管理器一直「未激活」 | `vectord` 晚于 system_server，或旧 vectord 占着 socket | 重跑 `root`（会先杀旧 vectord、再起 service.sh、再重启 zygote） |
 | 模块列表提示「zygisk 未启用，此模块暂停加载」 | 旧版 App 用内置 Zygisk 判据 | 用本仓库的 App（judge 已改为 `zn-daemon`） |
 | 模块列表出现 `{ZN Magisk Compat}` | ZN 生成的临时模块 | 正常，勿启用/删除，见 [ZYGISK.md](ZYGISK.md) |
 | root 在装了别的 root App 后掉线 | 第三方 root App 抢占同一套内核状态并杀 magiskd | 先 `am force-stop <那个包名>` 再重跑 `root` |
 | 设备自己重启 / 黑屏 | 漏洞踩到坏页（见 [STABILITY.md](STABILITY.md)） | 重启后重跑 `root`；连续多次同地址 panic 就换 payload |
 | `adb shell` 所有命令 `error: closed` 或 `sh: cannot execute` | `/system/lib64` 被空 tmpfs 盖过 | 只能重启；之后不要再覆盖 `/system` |
-| 软重启后 Xposed 没了 | `stop; start` 只保留 root 与 Zygisk | 重跑 `wlz.py xposed` |
+| 软重启后 Xposed 没了 | `stop; start` 只保留已运行的守护进程 | 重跑 `wlz.py root`（自动重载所有启用模块） |
 | 普通重启后全没了 | 预期行为（root 不持久） | `python tools\wlz.py root` |
 
 ## 环境检测（Momo 等）
@@ -33,7 +32,7 @@
 | 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | **能，按应用**：开启白名单后，未加入允许列表的 App 启动时 su 挂载被卸载，`su` 文件对它不存在 |
 | SELinux 允许 neverallow 条目 | root 的 sepolicy 给 `zygote`/`system_server` 加了 `process execmem` | 不能（root 策略本身）；其中 Zygisk 注入需要的那两条由 ZN 自带规则提供 |
 | 找到 Magisk | momo 命名空间里 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 白名单可隐藏 su 挂载；worker 挂载项实测仍有 namespace 竞态，偶发可见 |
-| ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 或 App「停止 Zygisk / 框架」会 `resetprop -d` 掉它，实测这一项消失 |
+| ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 会 `resetprop -d` 掉它，实测这一项消失 |
 
 ### 让指定应用看不到 su
 
@@ -62,10 +61,9 @@ python tools\wlz.py su -c 'magisk --whitelist exec sh -c "command -v su || echo 
 
 ### 关闭态破坏最小
 
-不需要 Zygisk/Xposed 时跑 `python tools\wlz.py stop`
-（或 App 设置 → 临时 root 扩展 → 停止 Zygisk / 框架）：杀两层 daemon、删 dex2oat
-属性、给两层模块打 `disable` 防止下次开机复活。`stop` 之后要恢复，
-跑 `wlz.py zygisk` / `xposed`，或 App 里点对应按钮。
+不需要 Zygisk/Xposed 时跑 `python tools\wlz.py stop`：杀两层 daemon、删 Vector 运行时写的
+dex2oat 属性。**`stop` 不改模块的启用状态**——要彻底关掉 ZN/Vector，去 Magisk App 的模块页关掉它们。
+恢复时重跑 `wlz.py root`（自动重载所有已启用模块）。
 
 ## 收集信息
 

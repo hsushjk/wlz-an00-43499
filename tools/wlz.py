@@ -8,21 +8,20 @@ performs the whole chain from the host side and leaves a working `su` behind:
 
     exploit (LD_PRELOAD) -> root relay -> magiskd -> su (via /vendor/bin)
 
-Three layers, stacked on demand:
-
-    root     relay + magiskd + su + the /vendor/bin shadow   (~30 s)
-    zygisk   Zygisk Next daemon, injected into zygote         (restarts zygote)
-    xposed   Vector daemon + framework on top of Zygisk       (restarts zygote)
+Zygisk Next / Vector are ordinary Magisk modules the user installs from the
+official zips and toggles on the modules screen. `root` brings up the chain and
+then automatically replays the enabled modules' service stage and restarts
+zygote, so every enabled module (including ZN / Vector) becomes active without
+any layer-specific command. This tool never installs, enables or disables a
+module.
 
 Only userspace is touched: no partition is written and no bootloader is
 involved, so a reboot simply undoes everything.
 
 Commands:
-    python wlz.py root [--mode standard|disable]   bring up root (layer 1)
-    python wlz.py zygisk                           add Zygisk Next (layer 2)
-    python wlz.py xposed                           add Vector Xposed (layer 3)
-    python wlz.py stop                             tear down Zygisk / Xposed
-    python wlz.py layers                          report ZN / Vector install + daemon state
+    python wlz.py root [--mode standard|disable]   bring up root, then auto-reload enabled modules
+    python wlz.py stop                             stop module daemons (back to plain root)
+    python wlz.py layers                           report ZN / Vector install + daemon state
     python wlz.py status                           report every layer
     python wlz.py su [-c] <command>                run a command as root
     python wlz.py whitelist [on|off|add PKG [PROC]|rm PKG [PROC]|
@@ -418,6 +417,57 @@ def disable_all_modules():
     return True
 
 
+def auto_reload():
+    """Replay the service stage of every enabled module, then restart zygote.
+
+    A temporary root has no real boot: magiskd's post-fs-data starts daemons
+    (e.g. ZN's), but a module that only comes up in the service stage -- Vector's
+    `vectord`, and ZN's zygote monitor -- stays inactive, and the already-running
+    system_server never gets the injected loader. Replaying what Magisk's
+    late_start does and restarting zygote makes every enabled module fully live.
+
+    This is deliberately generic: it runs each enabled module's own `service.sh`
+    rather than knowing about ZN / Vector. The one compatibility tweak is that
+    when Vector is present AND enabled, Magisk's busybox dir is added to PATH so
+    the official `service.sh` (`unshare --propagation`) works -- stock toybox
+    rejects that flag. No other module needs it.
+    """
+    vec = MODULES + "/zygisk_vector"
+    script = """
+MODS=%s
+# Kill a stale vectord from a previous root/reload: it holds the control socket,
+# so a new instance cannot inject into system_server and `status` sees a dead
+# bridge. ZN's daemon is left alone (magiskd's post-fs-data already started it).
+kill -9 $(pidof vectord) 2>/dev/null
+sleep 1
+# Only the Vector module needs busybox for `unshare --propagation`.
+if [ -f %s/module.prop ] && [ ! -f %s/disable ]; then
+  PATH=%s/.magisk/busybox:$PATH
+  export PATH
+fi
+# ZYGISK_ENABLED would make ZN's service.sh skip its zygote monitor.
+unset ZYGISK_ENABLED
+n=0
+for d in $MODS/*; do
+  [ -f "$d/module.prop" ] || continue
+  [ -f "$d/disable" ] && continue
+  [ -f "$d/service.sh" ] || continue
+  ( cd "$d" && setsid nohup sh "$d/service.sh" </dev/null >>/data/local/tmp/wlz_reload.log 2>&1 & )
+  n=$((n+1))
+done
+echo "replayed $n module service script(s)"
+sleep 10
+""" % (MODULES, vec, vec, IMAGE)
+    out = relay(script)
+    print("[*] %s" % out.strip().replace("\n", " ") if out.strip() else "[*] service stage replayed")
+    after = restart_zygote()
+    if not after:
+        print("[-] zygote did not come back after the reload")
+        return False
+    print("[*] framework back (system_server %s)" % after)
+    return True
+
+
 def cmd_root(args):
     if adb("get-state").find("device") < 0:
         print("[-] no adb device (check USB debugging and the USB mode)")
@@ -451,18 +501,17 @@ def cmd_root(args):
             mode = "standard"
     if mode == "disable":
         disable_all_modules()
-    # The ZN / Vector modules are now installed and enabled by the user via the
-    # Magisk app (stock zips). `root` no longer touches their disable markers:
-    # if the user enabled them, magiskd's post-fs-data starts zn-daemon normally,
-    # which is exactly how a real Magisk boot behaves.
     if not deploy_daemon(args.binary):
         return 1
     publish_hint()
     grant_policies(app_uid())
     publish_su()
     ensure_magisk_bin()
-    # The app is optional: the first three rows are this command's promise,
-    # the rest (app, Zygisk, Xposed) are reported for context.
+    # Replay the module service stage + restart zygote so enabled modules are
+    # actually live. Nothing is installed/enabled/disabled here.
+    if mode != "disable" and not auto_reload():
+        print("[!] module reload failed; root itself is still up")
+    # The app is optional: the first three rows are this command's promise.
     checks = status_checks()
     ok = report(checks, required=3)
     if not app_uid():
@@ -568,61 +617,6 @@ def zygisk_pids():
     )
 
 
-def zn_up():
-    """Bring Zygisk Next up the way boot does.
-
-    ``post-fs-data.sh`` only starts the daemon.  The part that catches a
-    spawning zygote and injects the loader is the daemon's zygote monitor,
-    which ``service.sh`` starts through ``zygiskd service-stage``; without it
-    ``zygiskd status`` keeps reporting ``inject_state:4`` and a
-    ``ctl.restart zygote`` is never injected.  Run both stages and verify the
-    monitor before handing init a fresh zygote.
-    """
-    if not relay_test("-x %s/bin/zygiskd" % ZN):
-        print("[-] Zygisk Next module not installed at %s" % ZN)
-        print("    Install the official Zygisk Next zip from the Magisk app first.")
-        return False
-    if relay_test("-f %s/disable" % ZN):
-        print("[-] Zygisk Next is disabled in the Magisk app")
-        print("    Enable the module there, then re-run `zygisk`.")
-        return False
-    if relay("%s/bin/zygiskd status 2>/dev/null | grep -q 'inject_state:1'" % ZN):
-        print("[*] zygote monitor already running")
-        return True
-    out = relay(
-        "killall -9 zn-daemon 2>/dev/null; sleep 1;"
-        " MODDIR=%s sh %s/post-fs-data.sh >/dev/null 2>&1; "
-        # Poll instead of a fixed `sleep 2`: right after the exploit the system is
-        # busy and zygiskd may not have forked yet, so the first `zygisk` run used
-        # to fail with "did not stay up" while the second (warm) run succeeded.
-        # `zygiskd status` only answers once the daemon's socket is live, so it is
-        # a reliable readiness probe (and ignores zombies left by kill -9).
-        "i=0; while [ $i -lt 20 ]; do "
-        "  %s/bin/zygiskd status 2>/dev/null | grep -q inject_state && break; "
-        "  sleep 1; i=$((i+1)); "
-        "done; pidof zn-daemon" % (ZN, ZN, ZN)
-    )
-    if not out:
-        print("[-] zn-daemon did not stay up")
-        return False
-    print("[*] zn-daemon pid %s" % out.split()[-1])
-    state = relay(
-        "cd %s; (setsid nohup ./bin/zygiskd service-stage "
-        ">>/data/local/tmp/zn_st.log 2>&1 &); "
-        "i=0; while [ $i -lt 10 ]; do sleep 1; "
-        "%s/bin/zygiskd status 2>/dev/null | grep -q 'inject_state:1' "
-        "&& { echo MONITOR_OK; break; }; i=$((i+1)); done; "
-        "%s/bin/zygiskd status 2>/dev/null | grep -E 'inject_state|zygote_states'; "
-        "tail -3 /data/local/tmp/zn_st.log 2>/dev/null"
-        % (ZN, ZN, ZN)
-    )
-    if "MONITOR_OK" not in state:
-        print("[-] zygote monitor did not start: %s" % state.replace("\n", " "))
-        return False
-    print("[*] zygote monitor running")
-    return True
-
-
 def restart_zygote(wait=120):
     """Restart zygote; returns the new system_server pid or ''."""
     before = sh("pidof system_server").strip()
@@ -644,17 +638,6 @@ def vector_bridge_alive():
     `service list` probe was always false; the daemon's own status is reliable.
     """
     return relay("%s/cli status --json 2>/dev/null" % LSPD).find('"success": true') >= 0
-
-
-def wait_injected(timeout=30):
-    """Poll until some zygote maps the Zygisk loader."""
-    injected = []
-    for _ in range(timeout // 3):
-        injected = zygisk_pids().split()
-        if injected:
-            break
-        time.sleep(3)
-    return injected
 
 
 def cmd_layers(args):
@@ -705,80 +688,6 @@ def cmd_stop(args):
     return 0
 
 
-def cmd_zygisk(args):
-    """Enable Zygisk Next and hand it a fresh zygote."""
-    if not relay_ready() and not start_exploit():
-        return 1
-    if not zn_up():
-        return 1
-    after = restart_zygote()
-    if not after:
-        print("[-] system_server did not come back; reboot and re-run `root`")
-        return 1
-    print("[*] framework back (system_server %s)" % after)
-    injected = wait_injected()
-    if not injected:
-        print("[-] no zygote has the zygisk loader mapped")
-        return 1
-    print("[+] zygisk is live in zygote(s): %s" % " ".join(injected))
-    return 0
-
-
-def cmd_xposed(args):
-    """Start Vector on top of a fresh Zygisk injection.
-
-    Order matters: the Vector daemon must be listening before system_server is
-    created, otherwise the module inside system_server has no bridge to hand out
-    and the manager stays on "not activated".
-    """
-    if not relay_ready() and not start_exploit():
-        return 1
-    VEC = MODULES + "/zygisk_vector"
-    if not relay_test("-x %s/service.sh" % VEC):
-        print("[-] Vector module is not installed at %s" % VEC)
-        print("    Install the official Vector zip from the Magisk app first.")
-        return 1
-    if relay_test("-f %s/disable" % VEC):
-        print("[-] Vector is disabled in the Magisk app")
-        print("    Enable the module there, then re-run `xposed`.")
-        return 1
-    if not zn_up():
-        return 1
-    # The official Vector service.sh uses `unshare --propagation slave -m`, which
-    # only Magisk's busybox supports (stock toybox unshare rejects --propagation).
-    # Put the busybox applet dir on PATH exactly like a real Magisk boot does, so
-    # the unmodified official scripts work without patching any module file.
-    vec = relay(
-        "kill -9 $(pidof vectord) 2>/dev/null; sleep 1;"
-        " PATH=%s/.magisk/busybox:$PATH; export PATH; "
-        " cd / && sh %s/service.sh; sleep 8; pidof vectord" % (IMAGE, VEC)
-    )
-    if not vec:
-        print("[-] vector daemon did not start")
-        return 1
-    print("[*] vectord pid %s" % vec.split()[-1])
-    after = restart_zygote()
-    if not after:
-        print("[-] system_server did not come back; reboot and re-run `root`")
-        return 1
-    print("[*] framework back (system_server %s)" % after)
-    if not wait_injected():
-        print("[-] no zygote has the zygisk loader mapped")
-        return 1
-    ok_bridge = False
-    for _ in range(10):
-        if vector_bridge_alive():
-            ok_bridge = True
-            break
-        time.sleep(3)
-    if ok_bridge:
-        print("[+] Vector framework is alive (system_server bridge answered)")
-    else:
-        print("[!] zygisk is live but Vector's bridge has not answered yet")
-        print("    open org.matrix.vector.manager once, then retry `status`")
-    return 0 if ok_bridge else 1
-
-
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -796,8 +705,6 @@ def main():
              ".disable before finishing (asked interactively by default)",
     )
     p.set_defaults(fn=cmd_root)
-    sub.add_parser("zygisk").set_defaults(fn=cmd_zygisk)
-    sub.add_parser("xposed").set_defaults(fn=cmd_xposed)
     sub.add_parser("stop").set_defaults(fn=cmd_stop)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     sub.add_parser("layers", help="report ZN / Vector install and daemon state").set_defaults(fn=cmd_layers)
