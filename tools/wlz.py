@@ -435,10 +435,16 @@ def auto_reload():
     vec = MODULES + "/zygisk_vector"
     script = """
 MODS=%s
-# Kill a stale vectord from a previous root/reload: it holds the control socket,
-# so a new instance cannot inject into system_server and `status` sees a dead
-# bridge. ZN's daemon is left alone (magiskd's post-fs-data already started it).
+# Kill stale daemons so the module enable state is honoured:
+#  - vectord always holds the control socket, and a stale instance blocks a
+#    fresh daemon from injecting into system_server;
+#  - zn-daemon, if its module is disabled, would otherwise keep injecting every
+#    new zygote and make `status` report zygisk(injected) even with ZN off.
+# When ZN is enabled, leave its daemon alone (magiskd's post-fs-data started it).
 kill -9 $(pidof vectord) 2>/dev/null
+if [ -f $MODS/zygisksu/disable ]; then
+  killall -9 zn-daemon 2>/dev/null
+fi
 sleep 1
 # Only the Vector module needs busybox for `unshare --propagation`.
 if [ -f %s/module.prop ] && [ ! -f %s/disable ]; then
@@ -608,12 +614,17 @@ def zygisk_pids():
     services differently (zygote, zygote64, zygote_secondary), so ask every
     process whose name looks like a zygote instead of guessing one.
     """
+    # The whole loop runs in a subshell with stderr redirected: a process that
+    # exits mid-scan makes `sh` itself print "can't open /proc/<pid>/cmdline"
+    # (the redirection error is emitted by the shell, not by `tr`), and relay()
+    # folds stderr into stdout -- which used to look like a non-empty match and
+    # make `status` report zygisk(injected) even with no loader anywhere.
     return relay(
-        "for p in /proc/[0-9]*; do "
+        "( for p in /proc/[0-9]*; do "
         "n=$(tr '\\0' ' ' < $p/cmdline 2>/dev/null); "
         "case \"$n\" in *zygote*) "
         "grep -qa libzygisk $p/maps 2>/dev/null && echo ${p#/proc/}; "
-        ";; esac; done"
+        ";; esac; done ) 2>/dev/null"
     )
 
 

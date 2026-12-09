@@ -64,6 +64,19 @@ ZN 在 Magisk 上自动生成的**临时兼容模块**，把自身运行时的�
 
 ## App 侧
 
-「临时 root 扩展」现在只剩「加载模块」一个通用操作：临时 root 之后新装的模块（带 `system/` 覆盖目录的）
-要重启 magiskd 重跑 post-fs-data 才会 magic-mount；它不碰任何模块的 disable 标记。ZN / Vector 的开关
-在模块页做，守护进程的启动由 `wlz.py root` 自动完成。主页 Zygisk / Xposed 两格只是状态显示。
+App 不再有任何「临时 root 扩展」操作：`wlz.py root` 已自动重载所有启用模块（含 service 阶段 + zygote
+重启），要重新挂载模块走完整重启 + root 流程。ZN / Vector 的开关在模块页做，守护进程的启停由 `root`
+自动完成。主页 Zygisk / Xposed 两格只是状态显示。
+
+电源菜单里的**软重启**会先杀掉 `zn-daemon` / `vectord` 再执行 `stop; start`：这两个是独立原生进程，
+不随 Android runtime 重启而消失；若 ZN 模块已禁用但 daemon 还活着，它的 monitor 会继续给每个新 zygote
+注入 libzygisk，导致「模块关了却仍注入」。软重启后要恢复模块，重跑 `root`。
+
+## ZN 管理器（WebUI）在 Magisk 上的限制
+
+ZN 官方 zip 带 `webroot/`（当 KSU / APatch 模块用时，管理器提供 WebUI），页面通过 `ksu.exec` 这个
+**WebView 注入的 JS bridge** 执行 `zygiskd` 命令（读状态、生成 bugreport）。Magisk App 没有模块 WebView、
+也不注入该 bridge；它的模块「操作」按钮只是把 `action.sh` 的终端输出显示出来。所以 ZN 的 WebUI 无法在
+Magisk 上原样工作。若要补，需要：①借 MMRL 等带 KSU 兼容 bridge 的第三方管理器；或 ②`action.sh` 起本地
+httpd serve `webroot/`，把 JS 的 `ksu.exec` 适配成 `fetch` 到本地白名单执行端点；或 ③本 App 内嵌 WebView
+自注入兼容层。三条都要改 ZN 页面/模块文件，当前 fork 未做，状态查看走 `zygiskd status` / `wlz.py status`。

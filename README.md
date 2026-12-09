@@ -141,10 +141,13 @@ uid 5525）不再豁免，重启其进程后挂载视图会被清空（真机 29
 - 版本号与上游一致（`31.1`，versionCode `31100`），`magisk -v` → `31.1:MAGISK:R`。
 - 主页只显示当前已安装版本，状态区是 SELinux / Zygisk / Xposed 三格（不再显示 Ramdisk）；没有「重新安装 / 更新」按钮，避免误触。
 - 顶栏只剩电源菜单（重启/软重启/Recovery/Bootloader/Download/EDL）；菜单里的**软重启**会先弹确认框，
-  执行 `stop; sleep 2; start` 重启全部用户态（EMUI 会静默忽略 `reboot userspace`）。**已移除「安全模式」菜单项**：
+  执行 `stop; sleep 2; start` 重启全部用户态（EMUI 会静默忽略 `reboot userspace`）。软重启会**先杀掉
+  `zn-daemon` / `vectord`**：它们是独立原生进程，不随 `stop; start` 消失；不杀的话 ZN 的 monitor 会给
+  每个新 zygote 继续注入，即使模块已在模块页禁用。要恢复模块，重跑 `root`。**已移除「安全模式」菜单项**：
   native 侧 (`bootstages.rs`) 在本机刻意忽略 bootloop 计数（`let safe_mode = key_combo;`），且临时 root 没有
   boot-complete 阶段去重置它，计数器每次重启 magiskd 都 +1，导致该菜单项随机自动打勾。
-- 设置页：`临时 root 扩展` 只剩「加载模块」一个操作；→ 主题语言 → Magisk → 超级用户 → 故障排查。
+- 设置页：只有 主题语言 → Magisk → 超级用户 → 故障排查，`临时 root 扩展` 整栏已移除（root 已自动重载模块，
+  不再需要手动"加载模块"按钮；要重新挂载模块走完整重启 + root 流程，符合 Magisk 常识）。
   原来的「App」栏（随机包名、检查更新、DoH、更新通道、下载路径）已删除。
   白名单开关/入口已从设置页移除，统一由底部「访问权限」tab 管理；超级用户的身份验证、多用户模式、
   挂载命名空间模式三个设置项也已移除（授权只由访问权限列表决定，后两项在本机单用户架构下无意义）。
@@ -155,9 +158,6 @@ uid 5525）不再豁免，重启其进程后挂载视图会被清空（真机 29
   root 后自动重载所有启用模块。APK 不再内嵌两个模块包（体积从约 38.6 MB 降到约 30.3 MB）。
 - 主页底部：仓库 → 关于上游 → 支持上游。
 - 模块列表按 `zn-daemon` 是否在跑判断 Zygisk 是否可用，使用 Zygisk Next 时不会误报「暂停加载」。
-- **加载模块**：临时 root 之后新装的模块（例如带 `system/` 覆盖目录的）要重启 magiskd 重跑
-  post-fs-data 才会 magic-mount；点此按钮即执行，用 `pidof` 精确杀守护进程并轮询确认它回来，
-  期间 root 会短暂中断。**不会**改动任何模块的 disable 标记——模块是否启用由模块页决定。
 - 设置 → 故障排查 →「root 后崩溃信息收集」：打包 pstore / dmesg / logcat / magisk.db 到
   `/sdcard/Download/magisk-trap-<时间戳>.zip`。
 
@@ -167,6 +167,14 @@ App 与工具链都不自动安装 App，也不会在 root 后自动更新它。
 
 - **SELinux**：`enforce=1`；可用域是漏洞留下的 `u:r:toolbox:s0`，`su` 子进程也在该域，
   访问 `untrusted_app` 的路径需要单独放行或改用 App 自己执行。
+- **ZN 管理器（WebUI）在 Magisk 上不可用**：ZN 的 `webroot/` 页面强依赖 `ksu.exec` —— 这是 KSU /
+  APatch 管理器在用 WebView 加载模块页时注入的 JS bridge，用来执行 `zygiskd` 命令。Magisk App 既没有
+  模块 WebView，也不注入任何 JS bridge；它的模块「操作」按钮只是把 `action.sh` 的终端输出显示出来。
+  所以 ZN 的 WebUI 无法在 Magisk 上原样工作，这不是缺入口而是缺运行时契约。若确实需要，路径有三条：
+  ① 借 MMRL 等自带 KSU 兼容 bridge 的第三方管理器（最省事，非 Magisk 自带）；
+  ② 用 `action.sh` 起本地 httpd serve `webroot/`，并把 JS 里的 `ksu.exec` 适配成 `fetch` 到本地白名单执行端点；
+  ③ 在本 App 内嵌 WebView 自注入一个 `ksu.exec` 兼容层。三条都要改 ZN 的 JS/模块文件；当前 fork 未实现，
+  ZN 的状态查看走 `zygiskd status` 与 `wlz.py status/layers`。
 
 ## 稳定性
 
