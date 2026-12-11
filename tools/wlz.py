@@ -418,19 +418,36 @@ def disable_all_modules():
 
 
 def auto_reload():
-    """Replay the service stage of every enabled module, then restart zygote.
+    """Replay the service stage of every enabled module. Never touches zygote.
 
     A temporary root has no real boot: magiskd's post-fs-data starts daemons
     (e.g. ZN's), but a module that only comes up in the service stage -- Vector's
-    `vectord`, and ZN's zygote monitor -- stays inactive, and the already-running
-    system_server never gets the injected loader. Replaying what Magisk's
-    late_start does and restarting zygote makes every enabled module fully live.
+    `vectord`, and ZN's zygote monitor -- stays inactive. Replaying what
+    Magisk's late_start does makes those modules live.
 
-    This is deliberately generic: it runs each enabled module's own `service.sh`
-    rather than knowing about ZN / Vector. The one compatibility tweak is that
-    when Vector is present AND enabled, Magisk's busybox dir is added to PATH so
-    the official `service.sh` (`unshare --propagation`) works -- stock toybox
-    rejects that flag. No other module needs it.
+    DO NOT restart zygote here. On this device (Huawei WLZ-AN00 / HarmonyOS)
+    `setprop ctl.restart zygote` makes init restart the sdcard fuse backend:
+
+        /system/etc/init/distributed_file.rc
+        on property:init.svc.zygote=running && sys.boot_completed=1 ...
+            restart distributedfiledaemon      -> onrestart distributedfileservice
+
+    distributedfileservice is the /storage/emulated fuse daemon. It opens a NEW
+    fuse connection on restart while every existing peer mount
+    (/storage/emulated, /mnt/user/0/emulated, ...) stays bound to the dead one,
+    so /sdcard starts failing with "Transport endpoint is not connected" and
+    storage manager reports no storage. The data itself is untouched (the
+    underlying /mnt/pass_through/0/emulated stays writable); only the fuse
+    hit-layer dies, and only a real phone reboot rebuilds it.
+
+    Measured A/B on the device: a root run that skips the zygote restart keeps
+    /sdcard at 109G/90G with the fuse daemon pid unchanged, while any zygote
+    restart (even with sys.distributedfile_feature.enable=false, which does
+    suppress the daemon restart, and even with a source=magisk /vendor/bin)
+    breaks it. The zygote restart was only ever needed for Zygisk / Xposed
+    injection into system_server; this fork's root works without them, and the
+    hide engine (a magiskd /proc poll thread) starts on `whitelist enable`
+    without any zygote restart. So the restart is pure cost here.
     """
     vec = MODULES + "/zygisk_vector"
     script = """
@@ -466,11 +483,6 @@ sleep 10
 """ % (MODULES, vec, vec, IMAGE)
     out = relay(script)
     print("[*] %s" % out.strip().replace("\n", " ") if out.strip() else "[*] service stage replayed")
-    after = restart_zygote()
-    if not after:
-        print("[-] zygote did not come back after the reload")
-        return False
-    print("[*] framework back (system_server %s)" % after)
     return True
 
 
@@ -513,10 +525,19 @@ def cmd_root(args):
     grant_policies(app_uid())
     publish_su()
     ensure_magisk_bin()
-    # Replay the module service stage + restart zygote so enabled modules are
-    # actually live. Nothing is installed/enabled/disabled here.
+    # Replay the module service stage so enabled modules are live. This does
+    # NOT restart zygote -- see auto_reload()'s docstring: on this device any
+    # zygote restart makes init restart the sdcard fuse backend and kills
+    # /storage/emulated until the next real reboot.
     if mode != "disable" and not auto_reload():
         print("[!] module reload failed; root itself is still up")
+    # Start the hide engine (magiskd /proc poll thread). enable_whitelist()
+    # spawns the thread directly and the poll then cleans the running zygotes,
+    # so this replaces what the (now removed) zygote restart used to trigger
+    # via initialize_denylist(). Always call it: it is idempotent, and without
+    # a zygote restart nothing else would ever bring the engine up.
+    out = relay("%s/magisk --whitelist enable 2>&1" % IMAGE).strip()
+    print("[*] hide engine: %s" % (out.splitlines()[-1] if out else "whitelist enabled"))
     # The app is optional: the first three rows are this command's promise.
     checks = status_checks()
     ok = report(checks, required=3)
@@ -626,20 +647,6 @@ def zygisk_pids():
         "grep -qa libzygisk $p/maps 2>/dev/null && echo ${p#/proc/}; "
         ";; esac; done ) 2>/dev/null"
     )
-
-
-def restart_zygote(wait=120):
-    """Restart zygote; returns the new system_server pid or ''."""
-    before = sh("pidof system_server").strip()
-    sh("%s -c 'setprop ctl.restart zygote'" % SU)
-    print("[*] restarting zygote (framework restarts, ~40 s)")
-    deadline = time.time() + wait
-    while time.time() < deadline:
-        time.sleep(4)
-        after = sh("pidof system_server").strip()
-        if after and after != before and sh("pidof com.android.systemui").strip():
-            return after
-    return ""
 
 
 def vector_bridge_alive():
