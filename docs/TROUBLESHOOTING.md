@@ -160,3 +160,9 @@ App 内：设置 → 故障排查 → 「root 后崩溃信息收集」会打包 
 > `magisk --install-module` 会在 `modules_update/<id>` 下**再套一层同名目录**，需要
 > `mv $D/<id>/* $D/` 拍平）；ZN / Vector 从官方 Releases 重装；恢复后按删除前的启用状态
 > 补回 `disable` 标记，并清掉残留的 `update` 标记。
+
+## 相关文档
+
+- 模块文件的 `.replace` / `remove` / `skip_mount` / whiteout 语义，以及
+  `--hot-install` 的挂载重建原理和 worker 目录的安全约束：见 [MODULE-OVERLAY.md](MODULE-OVERLAY.md)。
+  **尤其注意**：worker 目录是 `/system/bin` 等挂载的源，任何递归删除都会让这些目录变空。
