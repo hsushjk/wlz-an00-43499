@@ -53,13 +53,23 @@ on property:init.svc.zygote=running && property:sys.boot_completed=1 \
 - 手工 `umount /storage/emulated` 再让 daemon 重挂 —— 会让 fuse 挂载**整个消失**，
   `/sdcard` 回落成空的 3.7G tmpfs，比原来更糟。别这么做。
 
-**修法**：`wlz.py` 不再重启 zygote。原先那次重启只为把 Zygisk / Xposed 注入
+**修法（部分）**：`wlz.py` 不再主动重启 zygote。原先那次重启只为把 Zygisk / Xposed 注入
 `system_server`；本 fork 不用它们，而隐藏引擎（magiskd 的 `/proc` 轮询线程）由
 `magisk --whitelist enable` 直接拉起，也不需要重启 zygote。`restart_zygote()` 已删除。
 
-**恢复**：已经断了的话，**重启手机**是唯一可靠的恢复方式（fuse 挂载只能在正常开机时
-由 `distributedfileservice` 重新建立）。重启后 root 会掉，重跑 `wlz.py root` 即可，
-新版本不会再触发这个问题。
+**Vector 框架是残留触发源（2026-12-12 实测确认）**：仅删掉 `wlz.py` 的主动 zygote 重启
+并不能完全避免断连。实测——**只要 Vector 框架（`zygisk_vector` 模块）处于启用状态，
+哪怕没启用任何依赖它的模块，重启并 root 后仍然会掉 `/sdcard`**（主 zygote pid 不变，
+即并非 `wlz.py` 重启 zygote 所致；root 期间 logcat 出现
+`TransTdcDeathCallback: com.huawei.mdfs.DistributedFileService`，即 fuse 后端在 root
+阶段被重启）。禁用 Vector 后同一流程 `/sdcard` 正常。判断是 Vector 启用后的进程活动
+触发了华为 `distributed_file.rc` 的 `restart distributedfiledaemon`，属于 Vector 与
+本机 fuse 后端的固有冲突，不是 `wlz.py` 的 zygote 重启。要在保留 sdcard 的前提下用
+root，就在 App 模块页禁用 `zygisk_vector`；需要 ZN/Vector 时接受 sdcard 会断、用后重启。
+
+**恢复**：已经断了的话，直接 `adb reboot`（等同于重启手机，adb 与 `/data` 全程不受影响，
+不需要碰电源键）；fuse 挂载只能在正常开机时由 `distributedfileservice` 重新建立。
+重启后 root 会掉，重跑 `wlz.py root` 即可。若启用着 Vector，重跑 root 后 sdcard 会再次断。
 
 ## 环境检测（Momo 等）
 
