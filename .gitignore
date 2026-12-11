@@ -5,4 +5,4 @@ state/
 shots/
 out/
 *.log
-build/*.orig-backup
+backend/build/*.orig-backup

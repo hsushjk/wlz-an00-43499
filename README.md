@@ -2,13 +2,18 @@
 
 **HarmonyOS 4.2.0.121 / kernel 5.10.43**
 
-![Magisk App 主页](docs/images/home.png)
+![Magisk App 主页](backend/docs/images/home.png)
+
+本仓库是**前端 + 后端一体**的唯一仓库：
+
+- `frontend/` — Magisk App 与 native 守护/隐藏引擎（原 `magisk-hw-43499`，已并入）
+- `backend/` — 宿主机 root 工具、漏洞载荷、设备侧探针与文档
 
 ---
 
 ## 快速开始
 
-准备：手机已开 USB 调试；安装配套的 Magisk App（[Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 里的 `magisk-hw-43499-31.1.apk`，或自己构建）。
+准备：手机已开 USB 调试；安装配套的 Magisk App（[Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 里的 `magisk-hw-43499-31.1.apk`，或从 `frontend/` 自己构建）。所有命令都在仓库根目录执行。
 
 Zygisk / Xposed 现在由**用户自己刷官方 zip**：在 Magisk App 的模块页安装
 [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 和 [Vector](https://github.com/JingMatrix/Vector/releases)，
@@ -16,19 +21,20 @@ Zygisk / Xposed 现在由**用户自己刷官方 zip**：在 Magisk App 的模�
 
 想在浏览器里管理 ZN（状态、排除列表、设置、导出 Bugreport）？再从
 [Releases](https://github.com/hsushjk/wlz-an00-43499/releases) 刷入 `zn_webui-1.0.zip`
-（源码 [`magisk/zn-webui/`](magisk/zn-webui/)），重启后打开 **http://127.0.0.1:18080/**。
+（源码 [`backend/magisk/zn-webui/`](backend/magisk/zn-webui/)），重启后打开 **http://127.0.0.1:18080/**。
 它给官方 ZN 的 WebUI 补了 `ksu.exec` 兼容层，不改官方模块文件，CGI 是严格命令白名单。
-本地构建见 [`magisk/build.py`](magisk/build.py)。详见 [docs/ZYGISK.md](docs/ZYGISK.md)。
+本地构建见 [`backend/magisk/build.py`](backend/magisk/build.py)。详见 [docs/ZYGISK.md](backend/docs/ZYGISK.md)。
 
 ```powershell
-python tools\wlz.py root      # 一条命令：root + 自动重载所有已启用模块（约 60 秒）
-python tools\wlz.py status    # 检查状态
-python tools\wlz.py su -c id  # 以 root 执行命令
-python tools\wlz.py stop      # 停掉模块守护进程，回到纯 root（不改模块启用状态）
+python backend\tools\wlz.py root      # 一条命令：root + 自动重载所有已启用模块（约 60 秒）
+python backend\tools\wlz.py status    # 检查状态
+python backend\tools\wlz.py su -c id  # 以 root 执行命令
+python backend\tools\wlz.py stop      # 停掉模块守护进程，回到纯 root（不改模块启用状态）
 ```
 
-`root` 在链路就绪后会**自动重跑所有已启用模块的 `service.sh` 并重启一次 zygote**，所以只要模块在
-Magisk App 里是启用状态，ZN 注入和 Vector 系统桥都会自动生效——**不需要任何 zygisk/xposed 专属命令**。
+`root` 在链路就绪后会**自动重跑所有已启用模块的 `service.sh`** 并拉起隐藏引擎，**不会重启 zygote**
+（重启 zygote 会打断 `/sdcard` 的 fuse 后端，详见 [docs/TROUBLESHOOTING.md](backend/docs/TROUBLESHOOTING.md)）。
+只要模块在 Magisk App 里是启用状态，ZN 注入和 Vector 系统桥都会自动生效——**不需要任何 zygisk/xposed 专属命令**。
 没有 `zygisk` / `xposed` 子命令了：这些模块的开与关完全在 App 的模块页管理。
 
 唯一的主动兼容：如果检测到 Vector 已启用，`root` 会自动把 Magisk busybox 加进 PATH（官方 Vector 的
@@ -44,7 +50,7 @@ Magisk App 里是启用状态，ZN 注入和 Vector 系统桥都会自动生效�
 启用哪些模块、模块本身做什么，全部由 Magisk App 的模块页决定。这个工具只负责把 pure Magisk 的
 临时 root 链路拉起来，然后按 Magisk 原生的方式（service 阶段 + zygote 重启）让已启用的模块生效。
 su 路径、模块挂载和 root sepolicy 属于 root 本身，无法在不牺牲 root 的前提下撤销，
-详见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) 的「环境检测」一节。
+详见 [docs/TROUBLESHOOTING.md](backend/docs/TROUBLESHOOTING.md) 的「环境检测」一节。
 
 ## 工作链路
 
@@ -60,11 +66,11 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 | --- | --- |
 | 漏洞 | 设备自带 `libexp.so`（CVE-2026-43499 内核洞）。必须在 `sys.boot_completed=1` 之后以 `LD_PRELOAD` 方式加载到 `sh` 里执行，约 15–18 秒拿到 root relay |
 | relay | 漏洞留下的 `/dev/.hwroot_dev/hu`（路径写死在 payload 里），可 `-c '命令'` 以 root 执行，域为 `u:r:toolbox:s0` |
-| magiskd | 配套 Magisk fork（[magisk-hw-43499](https://github.com/hsushjk/magisk-hw-43499)）。没有 magiskinit：守护自己在 `/data/local/mg7` 建 `.magisk/{bin,alt,device}`、安装 `su`、写版本信息，并补跑模块脚本 |
+| magiskd | 本仓库 `frontend/` 的 Magisk fork。没有 magiskinit：守护自己在 `/data/local/mg7` 建 `.magisk/{bin,alt,device}`、安装 `su`、写版本信息，并补跑模块脚本 |
 | su | 内核拒绝执行 0700 目录里的二进制，因此守护把 `su` 发布到 `.magisk/alt/su`（0755），再在 `/vendor/bin` 上盖 tmpfs 放 `su`/`magisk` 软链——App 的 `$PATH` 只认这一条路 |
 | App | fork 版 App 跳过上游的「运行环境检查」，并修正了 libsu 一次性缓存导致的 root 误判 |
 
-更细的机制见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+更细的机制见 [docs/ARCHITECTURE.md](backend/docs/ARCHITECTURE.md)。
 
 ## 命令参考
 
@@ -83,8 +89,8 @@ exploit (LD_PRELOAD libexp.so, shell 域)
 | --- | --- |
 | `ADB` | adb 可执行文件路径。默认 `$ANDROID_HOME/platform-tools/adb`，再退回 PATH |
 | `ANDROID_SERIAL` | 多设备时指定序列号（与 adb 自身语义一致） |
-| `WLZ_MAGISK` | 要部署的 magisk 二进制。默认 `build/magisk` |
-| `WLZ_APK` | Magisk APK 路径（仅用于取 `util_functions.sh`）。默认 `out/app-release.apk`（本地构建产物，缺失时可从 Releases 下载后重命名） |
+| `WLZ_MAGISK` | 要部署的 magisk 二进制。默认 `backend/build/magisk` |
+| `WLZ_APK` | Magisk APK 路径（仅用于取 `util_functions.sh`）。默认 `frontend/out/app-release.apk`，回退 `frontend/out/app-debug.apk` |
 
 `--binary <path>` 可单独指定 magisk；其余参数无。
 
@@ -111,15 +117,15 @@ App 底部「访问权限」tab 是唯一入口：所有已安装应用一个列
 命令行同样可用（状态存在 `allowlist` DB 表）：
 
 ```
-python wlz.py whitelist on              # 开启：默认对所有 App 藏 root
-python wlz.py whitelist add com.xxx.app  # 允许整个 App（所有进程）看到 root + 拿到 su
-python wlz.py whitelist add com.xxx.app com.xxx.app:remote  # 只放行这一个进程
-python wlz.py whitelist rm com.xxx.app   # 撤销整包规则
-python wlz.py whitelist ls               # 列出白名单（整包=裸包名，进程=pkg:process）
-python wlz.py whitelist adduid 10283     # 原始 uid 规则：覆盖共用此 uid 的一切包/进程
-python wlz.py whitelist rmduid 10283     # 撤销 uid 规则
-python wlz.py whitelist status           # 查询开关状态
-python wlz.py whitelist off              # 关闭：root 恢复对所有 App 可见
+python backend\tools\wlz.py whitelist on              # 开启：默认对所有 App 藏 root
+python backend\tools\wlz.py whitelist add com.xxx.app  # 允许整个 App（所有进程）看到 root + 拿到 su
+python backend\tools\wlz.py whitelist add com.xxx.app com.xxx.app:remote  # 只放行这一个进程
+python backend\tools\wlz.py whitelist rm com.xxx.app   # 撤销整包规则
+python backend\tools\wlz.py whitelist ls               # 列出白名单（整包=裸包名，进程=pkg:process）
+python backend\tools\wlz.py whitelist adduid 10283     # 原始 uid 规则：覆盖共用此 uid 的一切包/进程
+python backend\tools\wlz.py whitelist rmduid 10283     # 撤销 uid 规则
+python backend\tools\wlz.py whitelist status           # 查询开关状态
+python backend\tools\wlz.py whitelist off              # 关闭：root 恢复对所有 App 可见
 ```
 
 **进程级细粒度**：`add pkg process` 只让该进程（如 `com.pkg:remote`）看到 root，同一 App
@@ -189,19 +195,24 @@ App 与工具链都不自动安装 App，也不会在 root 后自动更新它。
 载荷已加 `HW_TSEC_INPLACE=1`（cred 安全块写回内核自己的 slab 对象），脚本默认开启。
 
 规范：每次开机只跑一次漏洞；不要反复重跑「加固」；不要杀漏洞进程；出问题重启重来。
-完整实验记录与取舍见 [docs/STABILITY.md](docs/STABILITY.md)，Zygisk/Xposed 细节见
-[docs/ZYGISK.md](docs/ZYGISK.md)，排障见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+完整实验记录与取舍见 [docs/STABILITY.md](backend/docs/STABILITY.md)，Zygisk/Xposed 细节见
+[docs/ZYGISK.md](backend/docs/ZYGISK.md)，排障见 [docs/TROUBLESHOOTING.md](backend/docs/TROUBLESHOOTING.md)。
 
 ## 目录
 
 ```
-tools/wlz.py            一键 root / zygisk / xposed / status / su
-tools/build_arm.py      用 NDK 编一个 device/src 里的探针
-tools/soak.py           稳定性浸泡：定时采样 su / uptime
-device/src/             研究用 C 探针（ubridge、tracer、namespace）
-build/                  payload.so、magisk 二进制、util_functions.sh
-out/                    本地构建输出（不入库；APK 发布在 GitHub Releases）
-docs/                   架构、稳定性、Zygisk、排障、开发说明
+frontend/               Magisk App + native 守护/隐藏引擎 + 构建系统（原 magisk-hw-43499）
+  app/ native/ scripts/ tools/ docs/   前端源码
+  build.py config.prop                 构建（config.prop 不入库）
+  out/                                 本地构建输出（不入库）
+backend/                宿主机工具 + 漏洞载荷 + 设备探针 + 文档
+  tools/wlz.py           一键 root / status / su / whitelist
+  tools/build_arm.py     用 NDK 编一个 device/src 里的探针
+  tools/soak.py          稳定性浸泡：定时采样 su / uptime
+  device/src/            研究用 C 探针（ubridge、tracer、namespace）
+  build/                 payload.so、magisk 二进制、util_functions.sh
+  magisk/                zn-webui 模块源码
+  docs/                  架构、稳定性、Zygisk、排障、开发说明
 ```
 
 ## 构建
@@ -211,16 +222,17 @@ docs/                   架构、稳定性、Zygisk、排障、开发说明
 ```
 git clone --depth 1 https://github.com/qwe28256/IonStack-HW
 cd IonStack-HW && python build_nomake.py
-copy build\WLZ-AN00\bin\cve.so ..\wlz-an00-43499\build\payload.so
+copy build\WLZ-AN00\bin\cve.so ..\wlz-an00-43499\backend\build\payload.so
 ```
 
-**magisk 二进制 + App**：见 [magisk-hw-43499](https://github.com/hsushjk/magisk-hw-43499)
-的 `FORK.md`。注意必须用 release 构建（`python build.py -r native magisk` 与
-`gradlew :apk:assembleRelease`）
+**magisk 二进制 + App**：在 `frontend/` 下构建，见 [frontend/FORK.md](frontend/FORK.md)。
+注意必须用 release 构建（`python build.py -r native magisk` 与 `gradlew :apk:assembleRelease`），
+构建后把 `frontend/native/out/arm64-v8a/magisk` 同步到 `backend/build/magisk`。
 
 ## 许可与致谢
 
-本仓库代码（`tools/`、`device/`）以 MIT 发布，见 [LICENSE](LICENSE)。
+本仓库后端代码（`backend/tools/`、`backend/device/`）以 MIT 发布，见 [LICENSE](LICENSE)；
+`frontend/` 遵循上游 Magisk 的 GPLv3。
 
 其他组件遵循各自许可：
 [IonStack-HW](https://github.com/qwe28256/IonStack-HW)（漏洞载荷）、
