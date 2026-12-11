@@ -4,4 +4,4 @@ __pycache__/
 state/
 shots/
 out/
-*.log
+*.logbuild/*.orig-backup
