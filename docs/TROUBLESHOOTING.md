@@ -150,3 +150,13 @@ App 内：设置 → 故障排查 → 「root 后崩溃信息收集」会打包 
 - 清 App 数据：`pm clear com.hw.m43499`。
 - 完全移除：重启后即可删除 `/data/local/mg7`、`/data/adb/modules/{zygisksu,zygisk_vector}`、
   `/data/adb/lspd`、`/data/local/vinimg`（mount 与 tmpfs 随重启消失，不会残留到下次开机）。
+
+> **不要用 `magisk --remove-modules`**（带不带 `-n` 都一样）。它清的是**整个**
+> `/data/adb/modules` 目录，不是某一个模块——11 个模块会一起消失，且 Magisk App 的
+> 模块页会短暂残留旧卡片（切页重进才刷新）。要删单个模块就 `rm -rf /data/adb/modules/<id>`
+> 然后重启（或软重启 `stop; start`）让 Magisk 重新扫描。
+>
+> 误删后的恢复：自有模块从工作区源码重新打包（`module.prop` 里 `id=` 与目录名不一致时，
+> `magisk --install-module` 会在 `modules_update/<id>` 下**再套一层同名目录**，需要
+> `mv $D/<id>/* $D/` 拍平）；ZN / Vector 从官方 Releases 重装；恢复后按删除前的启用状态
+> 补回 `disable` 标记，并清掉残留的 `update` 标记。
