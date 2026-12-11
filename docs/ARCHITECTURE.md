@@ -133,8 +133,22 @@ App 的「访问权限」tab 一次勾选同时写 `allowlist` + `policies`，�
 ③ zygote 重启时重建 allowlist 缓存并清理已卸载包，避免 UID 变化导致的陈旧项。
 启用时杀掉 usap/app_zygote，让隐藏对已缓存进程立即生效。
 
-**局限**：只隐藏「可见性」类特征。SELinux neverallow 规则、常驻进程自身的 maps、
-root 目录全局存在这三类是硬伤，白名单解决不了（见 TROUBLESHOOTING.md）。
+**`/proc` 轮询引擎（本机必需）**：本机 logd 没有 `events` buffer，`am_proc_start` 恒为 0，
+且内置 Zygisk 关闭，上表两条触发路径实际上都不会触发。`hide_proc_poll()`
+（`native/src/core/deny/logcat.cpp`）每秒扫 `/proc`，managed by `start_hide_proc_poll()`
+（`utils.cpp::enable_whitelist()`，仅在 `!zygisk_enabled()` 时启动），完成两件事：
+
+| 目标 | 动作 | 为什么安全 |
+| --- | --- | --- |
+| zygote / 白名单外 App | setns 进其 mnt ns 调 `revert_unmount()` | zygote 的 `/vendor/bin` 是全局 `shared:56` 的 slave，umount 不传播回全局；对 zygote 还要跳过与 daemon 同 ns 的重启窗口，否则会删掉 root 自己的 su |
+| 白名单内 App | `restore_su_ns()` 补挂 source=`sdcard` 的 benign `/vendor/bin` | libsu 靠 PATH 找字面量 `su`，source 不能用 `magisk`（会被 revert 清掉）；补挂后放行 App 能提权，同时 magisk/worker 挂载仍被清 |
+
+这样无需 Zygisk/XP 也能覆盖短命检测进程（它们从已清理的 zygote fork 出来即继承干净视图），
+同时放行 App 照常拿 root。
+
+**局限**：只隐藏「可见性」类特征。SELinux permissive/neverallow（root 把全系统 3822 个
+domain 设为 permissive 的固有结果）、常驻进程自身的 maps、root 目录全局存在这三类是硬伤，
+白名单解决不了（见 TROUBLESHOOTING.md）。
 
 ## 5. App 侧
 

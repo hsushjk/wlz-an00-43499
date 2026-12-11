@@ -29,10 +29,16 @@
 
 | 报告项 | 真实来源 | 能否关掉 |
 | --- | --- | --- |
-| 找到可执行文件 `su` | `/vendor/bin/su` → `/data/local/mg7/.magisk/alt/su`，PATH 全局可见 | **能，按应用**：开启白名单后，未加入允许列表的 App 启动时 su 挂载被卸载，`su` 文件对它不存在 |
-| SELinux 允许 neverallow 条目 | root 的 sepolicy 给 `zygote`/`system_server` 加了 `process execmem` | 不能（root 策略本身）；其中 Zygisk 注入需要的那两条由 ZN 自带规则提供 |
-| 找到 Magisk | momo 命名空间里 `.magisk/worker/vendor/bin/*.sec` 全局挂载 | 白名单可隐藏 su 挂载；worker 挂载项实测仍有 namespace 竞态，偶发可见 |
+| 找到可执行文件 `su` | mountinfo 里 source=`magisk` 的 `/vendor/bin` 挂载 + `.magisk/worker` 挂载，而非 PATH 里那个 su 符号链接 | **能，按应用**：白名单外 App 的 zygote/进程 ns 被 `revert_unmount()` 清掉这些挂载。实测：即便把 Momo 放进白名单、PATH 里能看到 `su`，只要 magisk/worker 挂载被清，它也不报这一项 |
+| SELinux 允许 neverallow 条目 | 这套 userspace root 把内核策略里**全部 3822 个 SELinux domain 设成 permissive**（stock 策略 0 条 permissive）。与 `execmem` 无关——stock 和 root 策略里 `allow zygote zygote:process … execmem` 完全一样 | **不能**：这是 root 本身的固有代价。非 root 启动（stock 策略、0 permissive）Momo 不报此项，root 后必报。覆盖 `/sys/fs/selinux/policy` 文件无效（Momo 4.4.1 不读 policy 文件，只读 `/sys/fs/selinux/enforce` 与 `security.selinux` xattr）；在线重载策略会 kernel panic，且改回 enforcing 会让 su 失效 |
+| 找到 Magisk | 同 su：mountinfo 里的 magisk/worker 挂载（`.magisk/worker/...`、`upperdir=/adb/modules`） | **能，按应用**：白名单外 App 的 ns 会被 revert；zygote ns 清理后其 fork 的子进程（含短命检测进程）都继承干净视图 |
 | ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 会 `resetprop -d` 掉它，实测这一项消失 |
+
+> **neverallow 实测结论（2026-12-11）**：严格 diff `/vendor/etc/selinux/precompiled_sepolicy`
+> （非 root stock，87301 条规则、**0 permissive**）与 root 后 `/sys/fs/selinux/policy`
+> （91123 条规则、**3822 permissive**）：新增的 3822 条全是 `permissive <domain>`，
+> 零删除，`execmem` 规则两边一致。**不要**再按旧说法去改 ZN 的 `sepolicy.rule` 或
+> `rules.rs` 的 execmem——那不是成因。给不给某个 App 授权也不影响这一项。
 
 ### 让指定应用看不到 su
 
@@ -49,6 +55,19 @@ python tools\wlz.py whitelist ls
 `magisk`**（不是 `tmpfs`）。magiskd 的 `revert_unmount()` 只卸载 source 为
 `magisk` 或 root 以 `/adb/modules` 开头的挂载；早期版本用 `tmpfs` 作 source，
 隐藏对它完全无效。本版本已修正，且 `root` 会原地纠正旧标签挂载。
+
+**双向行为（当前 fork）**：本机 logd 无 `events` buffer、`am_proc_start` 恒为 0，
+且 Zygisk 关闭，原 logcat revert 引擎从不触发。fork 因此加了不依赖 logcat/Zygisk/XP
+的 `/proc` 轮询引擎（`native/src/core/deny/logcat.cpp` 的 `hide_proc_poll()`）：
+- 对 zygote（`u:r:zygote:s0`）和 deny target（白名单外 App）：清掉 magisk/worker 挂载。
+  zygote 的 `/vendor/bin` 是全局 `shared` 组的 **slave**，在它 ns 里 umount 不传播回全局；
+  但要跳过与 daemon 同 ns 的窗口（zygote 刚重启尚未 unshare），否则会删掉 root 自己的 su。
+- 对白名单内 App：`restore_su_ns()` 补挂一个 **source=`sdcard`** 的 benign `/vendor/bin`
+  （su→`.magisk/alt/su`、magisk→`MAGISKTMP/magisk`）。source 不能用 `magisk`，否则会被
+  revert 再次清掉。因为 libsu 靠 PATH 找字面量 `su`，没有这一补挂，放行的 App 也拿不到 root。
+
+所以"放行"与"隐藏"并不冲突：放行 App 能提权、同时 magisk/worker 挂载仍被清；
+未放行 App 连 su 符号链接都看不到。改完允许列表要强制停掉并重开目标 App。
 验证（白名单生效时，未允许的进程里 su 应消失，vendor 其它二进制应保留）：
 
 ```powershell
@@ -56,8 +75,10 @@ python tools\wlz.py su -c 'magisk --whitelist exec sh -c "command -v su || echo 
 # 期望：NO_SU 和一个接近原厂的数量（约 286）
 ```
 
-注意隐藏在**应用进程 specialization 时**生效：改完允许列表要强制停掉并重开目标 App
-才会看到效果。实测未加入白名单的 Momo 从 4 项降到 2 项（su 与 ART 两项消失，前提是同时 stop 了 Vector）。
+注意隐藏按 `/proc` 轮询 + zygote ns 清理生效：改完允许列表要强制停掉并重开目标 App
+才会看到效果。实测（2026-12-11）：**无论 Momo 在不在白名单里**，它都只报 neverallow 一项——
+未放行时 PATH 里也看不到 su，放行后能看到 su 但 magisk/worker 挂载仍被清，两种情况都不报
+"找到 su"/"找到 Magisk"。ART 项由 `wlz.py stop` 清掉。唯一剩下的是 root 固有的 neverallow。
 
 ### 关闭态破坏最小
 
