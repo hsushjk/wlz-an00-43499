@@ -27,18 +27,26 @@
 环境检测 App（Momo 等）看的是**自己进程里能看见什么**。四类报告项里，
 两类可以按进程隐藏，两类属于全系统特征。
 
-| 报告项 | 真实来源 | 能否关掉 |
+> **信号判定的铁证来自 native 静态逆向**（`libmahoshojo.so` 逐指令，详见
+> `magisk-hw-43499/docs/ROOT-HIDING-NOTES.md` 第 4 节）。一个曾写错、现已纠正的点：
+> "找到 su" **不是** mountinfo 扫描，而是 PATH 遍历 + `access()`。
+
+| 报告项 | 真实来源（native 铁证） | 能否关掉 |
 | --- | --- | --- |
-| 找到可执行文件 `su` | mountinfo 里 source=`magisk` 的 `/vendor/bin` 挂载 + `.magisk/worker` 挂载，而非 PATH 里那个 su 符号链接 | **能，按应用**：白名单外 App 的 zygote/进程 ns 被 `revert_unmount()` 清掉这些挂载。实测：即便把 Momo 放进白名单、PATH 里能看到 `su`，只要 magisk/worker 挂载被清，它也不报这一项 |
-| SELinux 允许 neverallow 条目 | 这套 userspace root 把内核策略里**全部 3822 个 SELinux domain 设成 permissive**（stock 策略 0 条 permissive）。与 `execmem` 无关——stock 和 root 策略里 `allow zygote zygote:process … execmem` 完全一样 | **不能**：这是 root 本身的固有代价。非 root 启动（stock 策略、0 permissive）Momo 不报此项，root 后必报。覆盖 `/sys/fs/selinux/policy` 文件无效（Momo 4.4.1 不读 policy 文件，只读 `/sys/fs/selinux/enforce` 与 `security.selinux` xattr）；在线重载策略会 kernel panic，且改回 enforcing 会让 su 失效 |
-| 找到 Magisk | 同 su：mountinfo 里的 magisk/worker 挂载（`.magisk/worker/...`、`upperdir=/adb/modules`） | **能，按应用**：白名单外 App 的 ns 会被 revert；zygote ns 清理后其 fork 的子进程（含短命检测进程）都继承干净视图 |
-| ART 参数异常 | `dalvik.vm.dex2oat-flags=--inline-max-code-units=0`，Vector 运行时设置 | **能**：`wlz.py stop` 会 `resetprop -d` 掉它，实测这一项消失 |
+| 找到可执行文件 `su` | `getenv("PATH")` → `strtok(":")` → 对每个分量 `access("<dir>/su", F_OK)`（也查 `%s/magisk`）。**不读 mountinfo**（0xc88c–0xca10） | **能，按应用**：`access()` 跟随符号链接；白名单外 App 的 `/vendor/bin` 被 revert 后 su 链接目标不存在→`access` 返回 -1。实测放行 Momo 时 PATH 有 su 符号链接却不报（链接目标在已 umount 的 sdcard tmpfs 里） |
+| SELinux 允许 neverallow 条目 | 这套 userspace root 把内核策略里**全部 3822 个 SELinux domain 设成 permissive**（stock 策略 0 条 permissive）。与 `execmem` 无关——stock 和 root 策略里 `allow zygote zygote:process … execmem` 完全一样 | **不能**：root 固有代价。非 root（stock 策略、0 permissive）不报，root 后必报。覆盖 policy 文件无效（Momo 不读它，只读 `/sys/fs/selinux/enforce` 与 `security.selinux` xattr）；在线重载会 panic，改回 enforcing 让 su 失效 |
+| 找到 Magisk | native 有 **5 组**判定：(a) PATH `%s/magisk`+`access`；(b) mountinfo 扫 `/adb/modules/`、`upperdir=`、`/data/adb/`；(c) maps 扫路径+`libriru`/`base.apk`；(d) 固定文件 `access`；(e) 属性值 `strstr("magisk")`。均已坐实存在，但**哪组=UI 那条无法静态唯一确定**（flag 汇总后映射未解开） | 隐藏引擎清 mountinfo 挂载可覆盖 (b)；其余信号按应用未必都能清。实测放行/撤销 Momo 两态都不报，所以当前配置下这一项是干净的 |
+| ART 参数异常 | `__system_property_get("dalvik.vm.dex2oat-flags")` + `strstr(value,"inline-max-code-units=")`（0x115a4/0x115c8/0x1166c），另有 cmdline 第二条 | **能**：`wlz.py stop` 会 `resetprop -d` 掉它，实测这一项消失 |
 
 > **neverallow 实测结论（2026-12-11）**：严格 diff `/vendor/etc/selinux/precompiled_sepolicy`
 > （非 root stock，87301 条规则、**0 permissive**）与 root 后 `/sys/fs/selinux/policy`
 > （91123 条规则、**3822 permissive**）：新增的 3822 条全是 `permissive <domain>`，
 > 零删除，`execmem` 规则两边一致。**不要**再按旧说法去改 ZN 的 `sepolicy.rule` 或
 > `rules.rs` 的 execmem——那不是成因。给不给某个 App 授权也不影响这一项。
+
+> **A/B 实测（uiautomator 文字 dump，非截图）**：放行 Momo（`ns su=/vendor/bin/su, ns mg=0`）
+> 与撤销 Momo（`ns su=NO, ns mg=0`）两态，详情**都只有 neverallow 一项**——
+> 即当前配置下 su/Magisk/ART 三项都不触发。neverallow 按你的要求保留。
 
 ### 让指定应用看不到 su
 
