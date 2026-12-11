@@ -10,10 +10,10 @@
 | `status` 里 magisk app 一直是 `[--]` | App 未安装或包名不符 | 从 GitHub Releases 下载安装 APK（`com.hw.m43499`）；确认 `pm list packages com.hw.m43499` |
 | App 显示「未安装 Magisk」但进程在跑 | libsu 缓存 / 版本读取失败 | 重开 App；仍不行则重装 App 后重跑 `root` |
 | 模块安装报 `Please install Magisk v20.4+!` | 缺 `/data/adb/magisk/util_functions.sh` | 重跑 `root`（`ensure_magisk_bin()` 会补）；或手动从 APK assets 复制 |
-| `root` 后 zygote 里没有 `libzygisk` | ZN 模块被禁用 / 没有 monitor（`inject_state:4`） | 在模块页启用 ZN，重跑 `root`（会自动重载）；不要只重启 `zygote_secondary`，见 [ZYGISK.md](ZYGISK.md) |
+| `root` 后 zygote 里没有 `libzygisk` | ZN 模块被禁用 / 没有 monitor（`inject_state:4`） | 在模块页启用 ZN，重跑 `root`；本版本**不再重启 zygote**（见下节），所以 ZN 的注入不会因 root 而生效——需要 ZN 时请用软重启 `stop; start` |
 | `root` 后框架很慢、黑屏、system_server 反复重启 | `/vendor/bin` 的 SELinux 标签回放失败 | 重跑 `root` 让 `relabel_vendor()` 重放；不要用空 tmpfs 手工盖 `/system` |
 | App 主页 Zygisk 显示「禁用」但模块能用 | App 判断 `pidof zn-daemon` 失败（域/路径） | `wlz.py status` 看 zn-daemon；重启 App；重跑 `root` |
-| Vector 管理器一直「未激活」 | `vectord` 晚于 system_server，或旧 vectord 占着 socket | 重跑 `root`（会先杀旧 vectord、再起 service.sh、再重启 zygote） |
+| Vector 管理器一直「未激活」 | `vectord` 晚于 system_server，或旧 vectord 占着 socket | 重跑 `root`（会先杀旧 vectord、再起 service.sh）；本版本不再重启 zygote，所以注入 system_server 需要软重启 `stop; start` |
 | 模块列表提示「zygisk 未启用，此模块暂停加载」 | 旧版 App 用内置 Zygisk 判据 | 用本仓库的 App（judge 已改为 `zn-daemon`） |
 | 模块列表出现 `{ZN Magisk Compat}` | ZN 生成的临时模块 | 正常，勿启用/删除，见 [ZYGISK.md](ZYGISK.md) |
 | root 在装了别的 root App 后掉线 | 第三方 root App 抢占同一套内核状态并杀 magiskd | 先 `am force-stop <那个包名>` 再重跑 `root` |
@@ -21,6 +21,45 @@
 | `adb shell` 所有命令 `error: closed` 或 `sh: cannot execute` | `/system/lib64` 被空 tmpfs 盖过 | 只能重启；之后不要再覆盖 `/system` |
 | 软重启后 Xposed 没了 | `stop; start` 只保留已运行的守护进程 | 重跑 `wlz.py root`（自动重载所有启用模块） |
 | 普通重启后全没了 | 预期行为（root 不持久） | `python tools\wlz.py root` |
+| **`/sdcard` 报 `Transport endpoint is not connected`，存储管理显示没存储** | 曾重启过 zygote，见下节 | **重启手机**即恢复；本版本已不再重启 zygote，不会再发生 |
+
+## `/sdcard` 消失（fuse 后端被 zygote 重启打断）
+
+**症状**：root 后 `/sdcard` 读写报 `Transport endpoint is not connected`，`df -h /sdcard`
+无输出，存储管理显示「没有存储」。但文件**没丢**——`/mnt/pass_through/0/emulated`
+照常可写，只是 `/storage/emulated` 这层 fuse 命中层断了。
+
+**成因**（华为 `/system/etc/init/distributed_file.rc`）：
+
+```
+on property:init.svc.zygote=running && property:sys.boot_completed=1 \
+        && property:sys.distributedfile_feature.enable=true
+    restart distributedfiledaemon
+        → onrestart restart distributedfileservice
+```
+
+`distributedfileservice` 就是 `/storage/emulated` 的 fuse 后端。它一重启就开一条
+**新的** fuse 连接，而所有既有 peer 挂载（`/storage/emulated`、`/mnt/user/0/emulated`、
+`/mnt/installer/0/emulated`、`/mnt/androidwritable/0/emulated`）仍然绑在**已死**的
+那条连接上，于是访问全部 `ENOTCONN`。实测健康时只有 2 条 fuse 连接，反复重启 zygote
+会累积到 6 条。
+
+**实测否掉的三条弯路**（不要再试）：
+
+- `setprop sys.distributedfile_feature.enable false` —— 确实能阻止 daemon 重启
+  （pid 不变），但 `/sdcard` **照样断**。断连来自 zygote 重启这个动作本身。
+- 把 `/vendor/bin` 的挂载 source 改成 `magisk`（让 revert 能识别）—— 隐藏变对了，
+  但 zygote 重启后 `/sdcard` 仍然断。
+- 手工 `umount /storage/emulated` 再让 daemon 重挂 —— 会让 fuse 挂载**整个消失**，
+  `/sdcard` 回落成空的 3.7G tmpfs，比原来更糟。别这么做。
+
+**修法**：`wlz.py` 不再重启 zygote。原先那次重启只为把 Zygisk / Xposed 注入
+`system_server`；本 fork 不用它们，而隐藏引擎（magiskd 的 `/proc` 轮询线程）由
+`magisk --whitelist enable` 直接拉起，也不需要重启 zygote。`restart_zygote()` 已删除。
+
+**恢复**：已经断了的话，**重启手机**是唯一可靠的恢复方式（fuse 挂载只能在正常开机时
+由 `distributedfileservice` 重新建立）。重启后 root 会掉，重跑 `wlz.py root` 即可，
+新版本不会再触发这个问题。
 
 ## 环境检测（Momo 等）
 
