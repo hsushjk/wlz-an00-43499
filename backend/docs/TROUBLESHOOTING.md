@@ -21,55 +21,51 @@
 | `adb shell` 所有命令 `error: closed` 或 `sh: cannot execute` | `/system/lib64` 被空 tmpfs 盖过 | 只能重启；之后不要再覆盖 `/system` |
 | 软重启后 Xposed 没了 | `stop; start` 只保留已运行的守护进程 | 重跑 `wlz.py root`（自动重载所有启用模块） |
 | 普通重启后全没了 | 预期行为（root 不持久） | `python tools\wlz.py root` |
-| **`/sdcard` 报 `Transport endpoint is not connected`，存储管理显示没存储** | 曾重启过 zygote，见下节 | **重启手机**即恢复；本版本已不再重启 zygote，不会再发生 |
+| **`/sdcard` 短暂报 `Transport endpoint is not connected`** | zygote 重启触发 fuse 后端重建；修复后约 12 秒自恢复 | 等十几秒即可；框架与 sdcard 已可共存 |
 
-## `/sdcard` 消失（fuse 后端被 zygote 重启打断）
+## `/sdcard` 短暂断连（zygote 重启，约 12 秒自恢复）
 
-**症状**：root 后 `/sdcard` 读写报 `Transport endpoint is not connected`，`df -h /sdcard`
-无输出，存储管理显示「没有存储」。但文件**没丢**——`/mnt/pass_through/0/emulated`
-照常可写，只是 `/storage/emulated` 这层 fuse 命中层断了。
+**症状**：zygote 重启（如启用 Vector 注入 framework）后 `/sdcard` 短暂报
+`Transport endpoint is not connected`，随后**自动恢复**。文件一直没丢——底层
+`/mnt/pass_through/0/emulated`（sdcardfs `/data/media`）全程可写。
 
-**成因**（华为 `/system/etc/init/distributed_file.rc`）：
+**真正的根因（2026-12-12 彻底查清，commit 9197de9；推翻此前所有结论）**：
 
-```
-on property:init.svc.zygote=running && property:sys.boot_completed=1 \
-        && property:sys.distributedfile_feature.enable=true
-    restart distributedfiledaemon
-        → onrestart restart distributedfileservice
-```
+一度归咎于华为 `distributed_file.rc` 的 `init.svc.zygote=running && boot_completed=1`
+重启 fuse 后端、新连接与旧 peer 挂载绑死。**这是错的。** A/B（真实读写判据，不是 df）：
 
-`distributedfileservice` 就是 `/storage/emulated` 的 fuse 后端。它一重启就开一条
-**新的** fuse 连接，而所有既有 peer 挂载（`/storage/emulated`、`/mnt/user/0/emulated`、
-`/mnt/installer/0/emulated`、`/mnt/androidwritable/0/emulated`）仍然绑在**已死**的
-那条连接上，于是访问全部 `ENOTCONN`。实测健康时只有 2 条 fuse 连接，反复重启 zygote
-会累积到 6 条。
+| 场景 | zygote 重启后 fuse |
+| --- | --- |
+| 无 magiskd / 隐藏引擎没起线程 | 先断 → **约 t+16s 自恢复 RW_OK** |
+| 隐藏引擎在跑（旧版） | 断 → **永不恢复** |
 
-**实测否掉的三条弯路**（不要再试）：
+zygote 与 fuse 后端重启**本身不会永久断 fuse**——fuse 挂载会自动从旧连接迁移到新连接
+（实测 `0:114`→`0:66`）。真正的问题在隐藏引擎的 `/proc` poll 线程，而且它同时解释了两个
+曾以为无关的症状：
 
-- `setprop sys.distributedfile_feature.enable false` —— 确实能阻止 daemon 重启
-  （pid 不变），但 `/sdcard` **照样断**。断连来自 zygote 重启这个动作本身。
-- 把 `/vendor/bin` 的挂载 source 改成 `magisk`（让 revert 能识别）—— 隐藏变对了，
-  但 zygote 重启后 `/sdcard` 仍然断。
-- 手工 `umount /storage/emulated` 再让 daemon 重挂 —— 会让 fuse 挂载**整个消失**，
-  `/sdcard` 回落成空的 3.7G tmpfs，比原来更糟。别这么做。
+1. **fuse 永久断**：poll 线程 revert 前执行 `mount(NULL,"/",MS_PRIVATE|MS_REC)`，
+   递归把 `/storage/emulated` 从 fuse peer group（`shared:51`）剥离 → 迁移失败 → ENOTCONN。
+2. **su 层消失**：fork 收紧了 `is_exempt_sys_uid`，logd/lmkd 等原生 daemon（uid<10000）
+   被当成 deny target。它们 unshare 的 mount ns 里 `/vendor/bin` 是全局 su 层的 **shared
+   peer**，revert 时 umount 传播回全局 → 删掉 root 的 su → 白名单 app 拿不到 root。
 
-**修法（部分）**：`wlz.py` 不再主动重启 zygote。原先那次重启只为把 Zygisk / Xposed 注入
-`system_server`；本 fork 不用它们，而隐藏引擎（magiskd 的 `/proc` 轮询线程）由
-`magisk --whitelist enable` 直接拉起，也不需要重启 zygote。`restart_zygote()` 已删除。
+**修法（已实现，commit 9197de9）**：
+- poll revert 路径**跳过 uid<10000 的原生 daemon**（它们不是检测目标，其共享 ns 不该被 revert）；
+- `restore_su_ns` 与 revert 前的 make-private 去掉 `MS_REC`，只把 `/` 本身设 private——
+  仍切断 `/vendor/bin` 的 umount 回传，但不碰 `/storage/emulated` 的 fuse peer。
 
-**Vector 框架是残留触发源（2026-12-12 实测确认）**：仅删掉 `wlz.py` 的主动 zygote 重启
-并不能完全避免断连。实测——**只要 Vector 框架（`zygisk_vector` 模块）处于启用状态，
-哪怕没启用任何依赖它的模块，重启并 root 后仍然会掉 `/sdcard`**（主 zygote pid 不变，
-即并非 `wlz.py` 重启 zygote 所致；root 期间 logcat 出现
-`TransTdcDeathCallback: com.huawei.mdfs.DistributedFileService`，即 fuse 后端在 root
-阶段被重启）。禁用 Vector 后同一流程 `/sdcard` 正常。判断是 Vector 启用后的进程活动
-触发了华为 `distributed_file.rc` 的 `restart distributedfiledaemon`，属于 Vector 与
-本机 fuse 后端的固有冲突，不是 `wlz.py` 的 zygote 重启。要在保留 sdcard 的前提下用
-root，就在 App 模块页禁用 `zygisk_vector`；需要 ZN/Vector 时接受 sdcard 会断、用后重启。
+**验证**：完整 root（全部模块 ON + ZN/Vector）→ zygote 重启 → fuse t+6s 断、t+18s
+自恢复 RW_OK；`/vendor/bin` su 层全程在、白名单 app 全程 `uid=0`；ZN+Vector 注入
+system_server 成功；三个 zygote 全部干净（无 su/Magisk）。**框架与 sdcard 可共存。**
 
-**恢复**：已经断了的话，直接 `adb reboot`（等同于重启手机，adb 与 `/data` 全程不受影响，
-不需要碰电源键）；fuse 挂载只能在正常开机时由 `distributedfileservice` 重新建立。
-重启后 root 会掉，重跑 `wlz.py root` 即可。若启用着 Vector，重跑 root 后 sdcard 会再次断。
+**被证伪的旧结论（不要写回去）**："只能 adb reboot 恢复"、"Vector 与 fuse 固有冲突、
+必须二选一"、"华为 rc boot_completed 三条件缺一不可"。手工 `umount /storage/emulated`
+会让 fuse 挂载整个消失、回落成空 3.7G tmpfs，别做。若遇修复前的永不恢复态，
+`adb reboot` 仍能恢复（等同重启手机，adb 与 `/data` 不受影响，不用碰电源键）。
+
+**判断 fuse 状态**用 `df -h /sdcard` 或真实读写：正常是 `/dev/fuse 109G … /storage/emulated`
+且能写入；恢复中才报 `Transport endpoint is not connected`；`-d /sdcard/DCIM` 目录还在
+并不能判断。
 
 ## 环境检测（Momo 等）
 
