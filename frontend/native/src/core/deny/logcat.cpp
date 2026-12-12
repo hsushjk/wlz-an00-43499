@@ -468,7 +468,9 @@ static void restore_su_ns(int pid) {
         // Already restored on a previous scan -> idempotent no-op.
         if (access("/vendor/bin/su", X_OK) == 0) _exit(0);
         // Sever propagation so the mount stays local to this app namespace.
-        mount(nullptr, "/", nullptr, MS_PRIVATE | MS_REC, nullptr);
+        // Non-recursive: MS_REC would also detach /storage/emulated's fuse peer
+        // and break /sdcard after a zygote restart.
+        mount(nullptr, "/", nullptr, MS_PRIVATE, nullptr);
         char script[2048];
         ssprintf(script, sizeof(script),
                  "mount -t tmpfs sdcard -o mode=755 /vendor/bin 2>/dev/null; "
@@ -522,6 +524,15 @@ static void restore_su_ns(int pid) {
                             restore_su_ns(pid);
                         continue;
                     }
+                    // Only third-party apps (uid >= 10000) live in a private
+                    // mount namespace we can safely revert. Native daemons
+                    // (logd/lmkd/etc., uid < 10000) share the GLOBAL mount
+                    // namespace: their /vendor/bin is a shared peer of root's
+                    // own su layer, so an umount there propagates back and
+                    // deletes su for everyone. Hiding from them is pointless
+                    // (they are not detection targets), so skip them. This
+                    // also avoids detaching the global fuse peer on make-private.
+                    if (uid < 10000) continue;
                     if (!mnt_ns_isolated(pid)) continue;
                     if (!mnt_has_trace(pid)) continue;
 
@@ -543,7 +554,14 @@ static void restore_su_ns(int pid) {
                         // PROPAGATE BACK and remove root's own /vendor/bin/su.
                         // Sever propagation inside the target before reverting
                         // (equivalent to what the Zygisk unshare hook does).
-                        mount(nullptr, "/", nullptr, MS_PRIVATE | MS_REC, nullptr);
+                        // Only make "/" itself private, NOT recursive. MS_REC would
+                        // also detach /storage/emulated from its shared fuse peer
+                        // group; then a zygote-triggered distributedfileservice
+                        // restart can't migrate the fuse mount onto the new
+                        // connection and /sdcard stays ENOTCONN forever. A
+                        // non-recursive make-private still stops the umount of
+                        // /vendor/bin from propagating back to the global ns.
+                        mount(nullptr, "/", nullptr, MS_PRIVATE, nullptr);
                         LOGI("hide[proc]: revert [%s] PID=[%d] UID=[%d]\n",
                              pname.c_str(), pid, uid);
                         // pid<0 => operate on the current namespace we just
