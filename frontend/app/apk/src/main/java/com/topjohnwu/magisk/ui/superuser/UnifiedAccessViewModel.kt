@@ -2,6 +2,7 @@ package com.topjohnwu.magisk.ui.superuser
 
 import android.content.pm.ApplicationInfo.FLAG_SYSTEM
 import android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES
+import android.os.Process.FIRST_APPLICATION_UID
 import android.os.Process.isApplicationUid
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.viewModelScope
@@ -394,14 +395,20 @@ class UnifiedAccessViewModel(
         // found and removed).
         val uidProcs = withContext(Dispatchers.IO) { HwWhitelist.runningUidProcesses() }
         val labelsByUid = apps.groupBy({ it.uid }, { it.label })
-        _uidRows.value = (uidProcs.keys + uidRules).map { uid ->
-            UidState(
-                uid = uid,
-                processes = uidProcs[uid].orEmpty(),
-                packages = labelsByUid[uid].orEmpty().sorted(),
-                isAllowed = uid in uidRules,
-            )
-        }.sortedWith(compareBy({ !it.isAllowed }, { it.uid }))
+        // Native/system uids (< FIRST_APPLICATION_UID) are always exempt from
+        // the hide engine (see logcat.cpp: uid < 10000 is skipped), so granting
+        // them via a uid rule is a no-op. Hide them from the picker; keep only
+        // historical <10000 rows that still have a rule so they can be removed.
+        _uidRows.value = (uidProcs.keys + uidRules)
+            .filter { it >= FIRST_APPLICATION_UID || it in uidRules }
+            .map { uid ->
+                UidState(
+                    uid = uid,
+                    processes = uidProcs[uid].orEmpty(),
+                    packages = labelsByUid[uid].orEmpty().sorted(),
+                    isAllowed = uid in uidRules,
+                )
+            }.sortedWith(compareBy({ !it.isAllowed }, { it.uid }))
 
         _loading.value = false
     }

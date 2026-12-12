@@ -849,7 +849,7 @@ private fun DevelopersCard(
     }
 }
 
-private const val HW_REPO_URL = "https://github.com/hsushjk/magisk-hw-43499"
+private const val HW_REPO_URL = "https://github.com/hsushjk/wlz-an00-43499"
 
 @Composable
 private fun ReposCard(
