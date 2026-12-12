@@ -589,31 +589,14 @@ private data class StatusInfo(
     val onClick: (() -> Unit)? = null
 )
 
-private fun openXposed(context: android.content.Context) {
-    val intent = context.packageManager.getLaunchIntentForPackage(Layers.VECTOR_PACKAGE)
-    if (intent == null) {
-        android.widget.Toast.makeText(
-            context, context.getString(CoreR.string.open_xposed_missing), android.widget.Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }
-        .onFailure {
-            android.widget.Toast.makeText(
-                context, context.getString(CoreR.string.open_xposed_failed, it.toString()), android.widget.Toast.LENGTH_SHORT
-            ).show()
-        }
-}
-
 @Composable
 private fun StatusCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var zygiskOn by remember { mutableStateOf(Layers.zygisk) }
-    var xposedOn by remember { mutableStateOf(Layers.xposed) }
     var selinux by remember { mutableStateOf(Layers.selinux) }
+    var modules by remember { mutableStateOf(Layers.modules) }
     var showZygisk by remember { mutableStateOf(false) }
     var zygiskInfo by remember { mutableStateOf("") }
 
@@ -621,13 +604,12 @@ private fun StatusCard(
         while (true) {
             // The probes spawn su processes; keep them off the UI thread and only
             // publish the resulting flags back into the composable.
-            val snap = withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
                 runCatching { Layers.refresh() }
-                Triple(Layers.zygisk, Layers.xposed, Layers.selinux)
             }
-            zygiskOn = snap.first
-            xposedOn = snap.second
-            selinux = snap.third
+            zygiskOn = Layers.zygisk
+            selinux = Layers.selinux
+            modules = Layers.modules
             delay(4000)
         }
     }
@@ -638,14 +620,13 @@ private fun StatusCard(
             status = selinux.ifEmpty { "?" }
         ),
         StatusInfo(
+            label = stringResource(CoreR.string.modules),
+            status = modules.ifEmpty { "?" }
+        ),
+        StatusInfo(
             label = stringResource(CoreR.string.zygisk),
             status = stringResource(if (zygiskOn) CoreR.string.enabled else CoreR.string.disabled),
             onClick = if (zygiskOn) ({ showZygisk = true }) else null
-        ),
-        StatusInfo(
-            label = stringResource(CoreR.string.xposed),
-            status = stringResource(if (xposedOn) CoreR.string.enabled else CoreR.string.disabled),
-            onClick = if (xposedOn) ({ openXposed(context) }) else null
         )
     )
 

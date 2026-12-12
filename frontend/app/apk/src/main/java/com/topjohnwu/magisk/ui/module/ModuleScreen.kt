@@ -87,7 +87,6 @@ import com.topjohnwu.magisk.ui.component.MarkdownTextAsync
 import com.topjohnwu.magisk.ui.component.onlyHorizontal
 import com.topjohnwu.magisk.ui.component.rememberConfirmDialog
 import com.topjohnwu.magisk.ui.component.verticalScrollbar
-import com.topjohnwu.magisk.utils.textHolder
 import kotlinx.coroutines.launch
 import com.topjohnwu.magisk.core.R as CoreR
 
@@ -285,7 +284,7 @@ private fun ModuleCard(
     onUpdateClick: (OnlineModule?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infoAlpha = if (!item.isRemoved && item.isEnabled && !item.showNotice) 1f else 0.5f
+    val infoAlpha = if (!item.isRemoved && item.isEnabled) 1f else 0.5f
     val strikeThrough = if (item.isRemoved) TextDecoration.LineThrough else TextDecoration.None
     val colorScheme = MaterialTheme.colorScheme
     var expanded by rememberSaveable(item.module.base.name) { mutableStateOf(false) }
@@ -357,15 +356,6 @@ private fun ModuleCard(
                     }
                 }
 
-                if (item.showNotice) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = textHolder(item.noticeText),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.primary,
-                    )
-                }
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))

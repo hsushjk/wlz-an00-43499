@@ -114,7 +114,7 @@ IMAGE = "/data/local/mg7"                       # MAGISKTMP: where magiskd lives
 STUB = "/data/local/tmp/stub"                   # shell-writable, exec-capable
 EXP = STUB + "/libexp.so"                       # the exploit payload on device
 # The payload leaves its root relay at this fixed path (compiled into the
-# payload binary; see docs/ARCHITECTURE.md).
+# payload binary; see the architecture section of the root README.md).
 RELAY = "/dev/.hwroot_dev/hu"
 DTAG = "/dev/dtag"                              # world-readable MAGISKTMP hint
 VINIMG = "/data/local/vinimg"                   # /vendor/bin shadow source copy

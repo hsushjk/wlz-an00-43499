@@ -9,13 +9,10 @@ import com.topjohnwu.magisk.core.Info
 import com.topjohnwu.magisk.core.download.Subject
 import com.topjohnwu.magisk.core.model.module.LocalModule
 import com.topjohnwu.magisk.core.model.module.OnlineModule
-import com.topjohnwu.magisk.core.utils.TextHolder
-import com.topjohnwu.magisk.core.utils.asText
 import com.topjohnwu.magisk.ui.flash.FlashUtils
 import com.topjohnwu.magisk.ui.navigation.Route
 import com.topjohnwu.magisk.utils.asFlow
 import com.topjohnwu.magisk.view.Notifications
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,40 +21,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.parcelize.Parcelize
-import com.topjohnwu.magisk.core.R as CoreR
 
 data class ModuleItem(
     val module: LocalModule,
     val isEnabled: Boolean = module.enable,
     val isRemoved: Boolean = module.remove,
     val showUpdate: Boolean = module.updateInfo != null,
-    // Built-in Zygisk is off on purpose (Zygisk Next replaces it), so the environment
-    // flag alone would mark every zygisk/ module as suspended. The caller passes
-    // whether a Zygisk implementation is actually running.
-    val isZygiskAvailable: Boolean = Info.isZygiskEnabled,
+    // Zygisk is always available on this build: either Zygisk Next or NeoZygisk is
+    // installed and injected, and both load zygisk/ modules. The "suspended because
+    // Zygisk isn't enabled" notice was only correct for a device with no Zygisk at
+    // all, so it is intentionally never shown here.
 ) {
-    val showNotice: Boolean
-    val showAction: Boolean
-    val noticeText: TextHolder
+    val showAction: Boolean = module.hasAction
     val isUpdated = module.updated
     val updateReady get() = module.outdated && !isRemoved && isEnabled
-
-    init {
-        val isZygisk = module.isZygisk
-        val isRiru = module.isRiru
-        val zygiskUnloaded = isZygisk && module.zygiskUnloaded
-
-        showNotice = zygiskUnloaded ||
-            (isZygiskAvailable && isRiru) ||
-            (!isZygiskAvailable && isZygisk)
-        showAction = module.hasAction && !showNotice
-        noticeText =
-            when {
-                zygiskUnloaded -> CoreR.string.zygisk_module_unloaded.asText()
-                isRiru -> CoreR.string.suspend_text_riru.asText(CoreR.string.zygisk.asText())
-                else -> CoreR.string.suspend_text_zygisk.asText(CoreR.string.zygisk.asText())
-            }
-    }
 }
 
 @Parcelize
@@ -94,13 +71,6 @@ class ModuleViewModel : AsyncLoadViewModel() {
             withContext(Dispatchers.IO) { LocalModule.loaded() }
         if (moduleLoaded) {
             val previous = _uiState.value.modules.associateBy { it.module.base.name }
-            // Zygisk Next keeps its own daemon: when it runs, zygisk/ modules are
-            // loaded even though Magisk's built-in flag (and thus the env var) is off.
-            val zygiskActive = Info.isZygiskEnabled || withContext(Dispatchers.IO) {
-                runCatching {
-                    Shell.cmd("pidof zn-daemon").exec().out.isNotEmpty()
-                }.getOrDefault(false)
-            }
             val modules = withContext(Dispatchers.Default) {
                 LocalModule.installed().map { module ->
                     // Keep the update info of the same module version until it is fetched
@@ -111,7 +81,7 @@ class ModuleViewModel : AsyncLoadViewModel() {
                             module.updateInfo = it.updateInfo
                             module.outdated = it.outdated
                         }
-                    ModuleItem(module, isZygiskAvailable = zygiskActive)
+                    ModuleItem(module)
                 }
             }
             _uiState.update { it.copy(loading = false, modules = modules) }

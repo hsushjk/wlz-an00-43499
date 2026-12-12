@@ -3,24 +3,20 @@ package com.topjohnwu.magisk.core
 import android.content.Context
 
 /**
- * Live state of the two optional layers stacked on top of the temporary root.
+ * Live state reported by the home screen status cards: SELinux mode, installed module
+ * count, and whether a Zygisk implementation is actually injecting.
  *
- * Neither layer can be started by magiskinit here (there is no boot ramdisk), so both are
- * ordinary processes owned by their modules: [ZYGISK_DAEMON] comes from Zygisk Next and
- * [XPOSED_DAEMON] from Vector. The process table is the source of truth for the home
- * screen cells; the actual layers are started from Settings or from the companion host
- * tool (`tools/wlz.py`).
- *
- * Zygisk is only reported as up when a live daemon exists *and* the loader is mapped into
- * a zygote. A running daemon alone means nothing: system_server will have been forked
- * without the bridge, and every Zygisk module (including Vector) silently does nothing.
+ * On this device Zygisk comes from a user-installed module rather than magiskinit (there
+ * is no boot ramdisk), and it may be either Zygisk Next (zn-daemon) or NeoZygisk
+ * (zygisk-ptrace64). The process table is the source of truth. Zygisk is only reported
+ * as up when a live daemon exists *and* its loader is mapped into a zygote.
  */
 object Layers {
 
-    const val ZYGISK_DAEMON = "zn-daemon"
-    const val XPOSED_DAEMON = "vectord"
-
-    const val VECTOR_PACKAGE = "org.matrix.vector.manager"
+    // Both Zygisk implementations are supported: Zygisk Next runs zn-daemon,
+    // NeoZygisk runs zygisk-ptrace64 (and a zygiskd64 worker). pidof accepts
+    // several names and returns the union, so one probe covers either one.
+    const val ZYGISK_DAEMONS = "zn-daemon zygisk-ptrace64"
 
     private const val ZYGISK_DIR = "/data/adb/modules/zygisksu"
     private const val ZYGISK_INFO = "/data/adb/zygisksu/modules_info"
@@ -28,10 +24,11 @@ object Layers {
     @Volatile @JvmStatic var zygisk = false
         private set
 
-    @Volatile @JvmStatic var xposed = false
+    @Volatile @JvmStatic var selinux = ""
         private set
 
-    @Volatile @JvmStatic var selinux = ""
+    // "enabled/total" installed module counts, e.g. "10/11"
+    @Volatile @JvmStatic var modules = ""
         private set
 
     private var suPath: String? = null
@@ -65,12 +62,12 @@ object Layers {
 
     fun refresh() {
         val raw = probe(
-            "echo Z:\$(pidof $ZYGISK_DAEMON); " +
+            "echo Z:\$(pidof $ZYGISK_DAEMONS); " +
                 "echo L:\$(for p in \$(pidof zygote64 zygote); do " +
                 "grep -qa libzygisk /proc/\$p/maps 2>/dev/null && echo y; done); " +
-                "echo X:\$(pidof $XPOSED_DAEMON); " +
-                "echo V:\$(/data/adb/lspd/cli status --json 2>/dev/null | grep -c 'success.*true'); " +
-                "echo S:\$(getenforce)"
+                "echo S:\$(getenforce); " +
+                "echo T:\$(find /data/adb/modules -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l); " +
+                "echo D:\$(find /data/adb/modules -mindepth 2 -maxdepth 2 -name disable -type f 2>/dev/null | wc -l)"
         )
         fun field(key: String) = raw.lineSequence()
             .firstOrNull { it.startsWith("$key:") }
@@ -81,9 +78,10 @@ object Layers {
             value.split(' ', '\n', '\t', '\r').any { it.toIntOrNull() != null }
 
         zygisk = pids(field("Z")) && field("L").contains('y')
-        // Vector's control socket reports success only after the framework is really bound.
-        xposed = pids(field("X")) && (field("V").toIntOrNull() ?: 0) > 0
         selinux = field("S").lineSequence().firstOrNull().orEmpty().trim()
+        val total = field("T").toIntOrNull() ?: -1
+        val disabled = field("D").toIntOrNull() ?: -1
+        modules = if (total >= 0 && disabled >= 0) "${total - disabled}/$total" else ""
     }
 
     /** Text shown when the Zygisk cell is tapped: version, daemon, loaded modules. */
@@ -92,7 +90,7 @@ object Layers {
         // stuck on its spinner.
         val raw = probe(
             "echo V:\$(sed -n 's/^version=//p' $ZYGISK_DIR/module.prop); " +
-                "echo P:\$(pidof $ZYGISK_DAEMON); " +
+                "echo P:\$(pidof $ZYGISK_DAEMONS); " +
                 "echo M:\$(cat $ZYGISK_INFO | tr '\\n' '|')"
         )
         val ver = raw.lineSequence().firstOrNull { it.startsWith("V:") }
