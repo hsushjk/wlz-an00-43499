@@ -283,6 +283,30 @@ python tools\wlz.py su -c 'logcat -d -t 300 | grep -Ei "zygisk|vector|FATAL|Andr
 
 编译探针：`python backend\tools\build_arm.py tracer.c tracer.exe`（静态）或 `... libub_exec.c libub_exec.so -shared`；NDK 查找顺序 `$ANDROID_NDK_HOME` → `$ANDROID_NDK` → `$ANDROID_HOME/ndk/*` → PATH 的 `aarch64-linux-android21-clang`。
 
+### 回归与属性测试
+
+我们修过的每个 bug 都固化成了可执行测试，防止静默回归；在仓库根目录运行（纯离线，不碰设备）：
+
+```powershell
+py -3 -m pip install pytest hypothesis   # 一次
+py -3 -m pytest tests -v                 # 当前 34 项全绿
+```
+
+`tests/test_regressions.py`（逐 bug，docstring 里带修复 commit）、`tests/test_rust_invariants.py`（native 六项修复：fail-open、uid 漂移、sulog、hot-install）、`tests/test_invariants.py`（隐式不变量：有限域穷举证明 / Hypothesis 性质 / 明确记录的反例）。细节见 [tests/README.md](tests/README.md)。
+
+### 代码裁剪（2026-12-13）
+
+全仓 5140 个 tracked 文件里，**99% 的行数是 vendored 第三方源码包自带的、构建系统根本不引用的附属物**；我们真正写的代码只有约 293 个文件 / 6.4 万行。删除了 **2336 个文件（45.4%，92 万行）**，全部是构建零引用的第三方附加内容：
+
+- `external/selinux/`：只保留 `libsepol/{src,cil/src,include}`（`external/Android.mk` 唯一编译的部分）；删除 python / gui / policycoreutils / libsemanage / checkpolicy / secilc / sandbox / mcstrans / restorecond / scripts / dbus / libselinux 全部 / libsepol 的 man+tests+utils+fuzz
+- 所有 `.po`/`.pot` gettext 翻译（312 个）
+- `external/lz4/`：只保留 `lib/`；删除 programs / tests / doc / examples / contrib / build / ossfuzz / .github
+- `external/lsplt/`：只保留 `src/main/jni/`；删除 docs / test / .github
+- `external/xz-embedded/`：只保留 `linux/lib/xz` + `linux/include/linux`；删除 userspace
+- `external/cxx-rs/`：只保留 src / macro / flags / gen/lib / tools；删除 tests / demo / book / third-party / 重复副本 / CI 目录
+
+**安全方法**：安全 tag `pre-slim-20261213` 指向删除前的树；删除脚本用 `git ls-files` 白名单前缀 + DENY guard 双重约束，只删明确判定为死代码的路径。一个被拦下的坑：`cxx-rs/gen/{cmd,build}` 看似没用，但 Cargo 解析依赖图时会读它的 `Cargo.toml`，已从 tag 精确恢复（165 文件 <0.8MB）。删除后四套验证全绿：`cargo check`、`build.py native`（C/C++ + Rust 四个二进制）、`build.py app`（Gradle）、34 项测试。
+
 **调试命令**：
 
 ```powershell
