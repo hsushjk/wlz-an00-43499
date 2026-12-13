@@ -1,15 +1,12 @@
 ![](docs/images/logo.png)
 
-> **这是特定 magisk 分支。** `magisk-hw-43499` 将 Magisk 适配于华为临时root。守护进程路径替换了 `magiskinit`。
+> **这是特定 magisk 分支。** 将 Magisk 适配于华为临时root。守护进程路径替换了 `magiskinit`。
 
-- 由于直接启动/刷入zygisk和xp框架会导致 panic，本分支合并了可选启用的 zygisk 和 Xposed。
 - 在构建之前，请阅读 [FORK.md](FORK.md)。此分支非官方版本，与 topjohnwu/Magisk 毫无关联——请勿向原项目（上游）报告问题。
 - 配套的 root 工具在本仓库的 `backend/`（`backend/tools/wlz.py`），适用于 Nova6 5G。
 
 ## 致谢
 - [Magisk](https://github.com/topjohnwu/Magisk)
-- [Zygisk-Next](https://github.com/Dr-TSNG/ZygiskNext)
-- [Vector](https://github.com/JingMatrix/Vector)
 
 ## 许可证
 

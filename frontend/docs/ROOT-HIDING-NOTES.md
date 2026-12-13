@@ -77,5 +77,3 @@ native 同时具备以下五组判定：
 | 找到 Magisk | 五组信号各自确认，哪组对应 UI 项 | 组确认，映射未确定 |
 | Magisk socket / faccessat | 不存在 | 静态排除 |
 | ART 参数 | `system_property_get` + `strstr("inline-max-code-units=")` | 确认 |
-
-真机 Momo 4.4.1 用 uiautomator 文字 dump（不是截图）核对过：放行和撤销 Momo 两种状态下，详情里都只有 neverallow 一项。
