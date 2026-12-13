@@ -305,7 +305,14 @@ py -3 -m pytest tests -v                 # 当前 34 项全绿
 - `external/xz-embedded/`：只保留 `linux/lib/xz` + `linux/include/linux`；删除 userspace
 - `external/cxx-rs/`：只保留 src / macro / flags / gen/lib / tools；删除 tests / demo / book / third-party / 重复副本 / CI 目录
 
-**安全方法**：安全 tag `pre-slim-20261213` 指向删除前的树；删除脚本用 `git ls-files` 白名单前缀 + DENY guard 双重约束，只删明确判定为死代码的路径。一个被拦下的坑：`cxx-rs/gen/{cmd,build}` 看似没用，但 Cargo 解析依赖图时会读它的 `Cargo.toml`，已从 tag 精确恢复（165 文件 <0.8MB）。删除后四套验证全绿：`cargo check`、`build.py native`（C/C++ + Rust 四个二进制）、`build.py app`（Gradle）、34 项测试。
+**第二轮精简（又 251 个文件）**：用**静态 include 闭包分析**（从我们自己的源码 + 6 个静态库的编译单元出发，递归跟随 `#include`，只保留闭包内的文件）再删：
+- `libcxx/include` 1666 个头文件里 **1591 个都在实际 include 链上**，只有 75 个死头文件可删；`libcxx/modules/` 36 个（其 Android.mk 指向不存在的 `ndk-modules/init.mk`）
+- `libselinux/` 剩余 15 个（build 零引用）、`libsepol/cil/test/` 38 个纯单测、`cil/src/android.c`（唯一未被 Android.mk 列出的 .c）
+- `cxx-rs/gen/src/` 35 个重复副本、各第三方 foreign build metadata（bazel/buck/clang-format 等）
+
+**安全方法与两个被拦下的坑**：安全 tag `pre-slim-20261213` / `pre-slim2-20261213` / `pre-slim3-20261213` 指向每轮删除前的树；删除脚本用 `git ls-files` 白名单前缀 + DENY guard 双重约束。坑一：`cxx-rs/gen/{cmd,build}` 的 `Cargo.toml` 被 Cargo 解析依赖图时读取（第一轮误删后恢复）；坑二：这俩 crate 虽有 `cfg(any())` 永不编译，但 Cargo 仍要求它们的 `src/` 提供有效 target（第二轮误删 `src/` 后恢复）。每轮删除后四套验证全绿：`cargo check`、`build.py native`（C/C++ + Rust 四个二进制）、`build.py app`（Gradle）、34 项测试。
+
+**为什么不能"快 100 倍"**：实测 native clean build 26–44 秒，编译成本几乎全在**真正被编译的第三方代码**（libsepol 67 个 .c、libcxx 1591 个 include 链上的头文件、6 个静态库），这些删了就会弄坏构建。仓库文件数减半 ≠ 编译量减半；要让编译真变快只能减少实际编译单元（换更薄的 libcxx、去掉不需要的 sepolicy 特性），那属于改架构而非删死代码，本轮不做。
 
 **调试命令**：
 
