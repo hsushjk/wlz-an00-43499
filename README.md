@@ -23,10 +23,10 @@
 | # | 压缩包 | 模块名称（ID） | 主要功能 | 实现要点 |
 |---|--------|---------------|---------|---------|
 | 1 | `anti_root_detect.zip` | 反 Root 检测（华为 STP）<br>`anti_root_detect` | 让 HMOS 和华为系 App 认为环境正常，不针对第三方 App 的 root 检测 | 停止 `hwsecurity-hal`，并把 `persist.sys.root.status` 改写为 `0`；由 watchdog 进程守护，可随时开关 |
-| 2 | `hmos-slimmer.zip` | hmos 瘦身<br>`hmos-slimmer` | 批量禁用华为生态功能以“瘦身”，默认全禁；可编辑 `config.sh` 选择保留项 | 8 组开关：多设备协同、投屏、分享、桌面模式、AI 助手、推送、华为账号、应用市场；每组整组禁用对应包名 + prop + settings。|
+| 2 | `hmos-slimmer.zip` | (慎用)hmos 瘦身<br>`hmos-slimmer` | 批量禁用华为生态功能以“瘦身”，默认全禁；可编辑 `config.sh` 选择保留项 | 8 组开关：多设备协同、投屏、分享、桌面模式、AI 助手、推送、华为账号、应用市场；每组整组禁用对应包名 + prop + settings。|
 | 3 | `kill_ads.zip` | 禁用华为推荐/广告<br>`kill_ads` | 关闭系统推荐与广告 | 禁用 `magazine`、`recsys`、`suggestion`、`searchservice`、`ohos.search` 等包，并置零相关广告 settings（如 `magazine_unlock_enabled`、`location_huawei_ads`） |
 | 4 | `kill_telemetry.zip` | 禁用遥测/数据采集<br>`kill_telemetry` | 关闭华为诊断/数据上报 | 禁用 `hiview`、`hiviewtunnel`，关闭 bastet 服务及 hiview 上报相关 prop |
-| 5 | `kill-sched.zip` | 禁用性能调度<br>`kill-sched` | 关闭华为性能调度策略 | 禁用 `com.huawei.iaware`、`com.huawei.powergenie`，并关闭 `persist.sys.iaware` 等调度 prop |
+| 5 | `kill-sched.zip` | (不建议使用)禁用性能调度<br>`kill-sched` | 关闭华为性能调度策略 | 禁用 `com.huawei.iaware`、`com.huawei.powergenie`，并关闭 `persist.sys.iaware` 等调度 prop |
 | 6 | `kill-update.zip` | 禁用系统更新<br>`kill-update` | 屏蔽华为 OTA 系统更新 | 禁用 `dupdateengine`、`hwouc`，同时可阻止系统完整性检查 |
 | 7 | `no-pure.zip` | 停用纯净模式<br>`no-pure` | 关闭安装器查验、主动防御与风控，并把新装 App 自动拉入免报白名单 | 改写纯净模式/风控相关 prop 和 settings（如 `pure_mode_enable`、`package_verifier_enable`、`app_check_risk`）|
 | 8 | `zn-webui.zip` | ZN WebUI<br>`zn-webui` | 用浏览器访问 Zygisk Next 管理器（`http://127.0.0.1:18080/`），无需 KSU bridge | 从官方 ZN 模块复制 webroot，注入桥接 shim，用 busybox httpd 起本地服务；自动跟随官方 ZN webroot 版本 |
