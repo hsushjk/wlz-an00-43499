@@ -365,6 +365,8 @@ cd app && .\gradlew.bat :apk:assembleRelease             # 需要 JDK 25
 
 构建后把 `frontend/native/out/arm64-v8a/magisk` 同步到 `backend/build/magisk`，`wlz.py` 才会部署它。App 是固定包名 `com.hw.m43499` 的 release 版，签名来自 `frontend/config.prop`（不入库）；包名硬编码在 `frontend/app/build-logic/src/main/java/Setup.kt` 与 `frontend/app/core/build.gradle.kts`。**必须用 kokona 证书签名**，否则与 daemon 的 TRUSTED_CERT 不符会被自动卸载。
 
+> **干净 clone 首次构建**：`out/generated/{flags.rs,flags.h}` 和 `native/src/*/*-rs.cpp`（cxx FFI 绑定）由构建系统自动生成、不入库。请**始终通过 `build.py native` / `build.py app` 入口构建**——它们会先生成这些文件再编译。直接跑 `cargo check` 会因缺 `flags.rs` 失败，属预期：先跑一次 `py -3 build.py native` 即可。`config.prop` 从 `config.prop.sample` 复制（至少填 `version` / `abiList`，签名项可选；不填则不签名）。
+
 ## 许可与致谢
 
 本仓库后端代码（`backend/tools/`、`backend/device/`）以 MIT 发布，见 [LICENSE](LICENSE)；`frontend/` 遵循上游 Magisk 的 GPLv3。

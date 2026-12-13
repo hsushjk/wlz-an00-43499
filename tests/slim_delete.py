@@ -12,7 +12,7 @@ import os
 import subprocess
 import sys
 
-REPO = r"C:\Users\hsush\Desktop\now\wlz-an00-43499"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXECUTE = "--execute" in sys.argv
 
 EXT = "frontend/native/src/external/"
