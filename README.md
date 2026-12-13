@@ -16,6 +16,10 @@
 
 ## 衍生模块（可选刷入）
 
+可通过`releases`页下载`modules.optional.zip`
+
+也可通过仓库`module/`找单个模块
+
 | # | 压缩包 | 模块名称（ID） | 主要功能 | 实现要点 |
 |---|--------|---------------|---------|---------|
 | 1 | `anti_root_detect.zip` | 反 Root 检测（华为 STP）<br>`anti_root_detect` | 让 HMOS 和华为系 App 认为环境正常，不针对第三方 App 的 root 检测 | 停止 `hwsecurity-hal`，并把 `persist.sys.root.status` 改写为 `0`；由 watchdog 进程守护，可随时开关 |
